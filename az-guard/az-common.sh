@@ -112,6 +112,7 @@ ensure_rules(){
     # shellcheck disable=SC2086
     err="$(ip "$fam" rule add $args 2>&1)" || case "$err" in *"File exists"*) ;; *) echo "az-guard: rule add failed: $args: $err" >&2;; esac
   done <<< "${BASE_RULES:-}"
+  [ -r /etc/az-guard.direct ] && { ip -4 rule add fwmark 0x1f41 lookup main priority 800 2>/dev/null || true; }   # az-direct-ips: наши адреса напрямую
   for f in -4 -6; do
     [ "$f" = -6 ] && [ "${HAS_IPV6:-1}" != 1 ] && continue
     ip "$f" rule add fwmark "$MARK/$MASK" lookup "$TABLE" priority "$PRIO" 2>/dev/null || true

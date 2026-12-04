@@ -1,2 +1,5 @@
 # IPv6-адреса и подсети, которые нужно исключить из маршрутов AntiZapret (формат: адрес/длина).
 # Как и exclude-ips.txt для IPv4, по умолчанию пустой: исключения вычитаются из include-ips6.txt и download/*-ips6.txt.
+# Keenetic/Netcraze: AAAA облака в Hetzner, IPv4 идёт напрямую - IPv6 тоже напрямую (27.11)
+2a01:4f8:271:5a5c::/64
+2a01:4f8:fff0:7b::/64
