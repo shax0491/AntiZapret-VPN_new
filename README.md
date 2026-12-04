@@ -691,3 +691,28 @@ bash <(wget -qO- https://censorcheck.vrnt.xyz) --mode dpi
 * **Автоперевыпуск:** `proton-pick.py` (таймер) ведёт `proton`, `proton-hy`, `warp-antizapret`, `warp-vpn`; `proton-pick.py --rekeyhere IFACE` - новый ключ под тот же сервер (например после смены аккаунта).
 * **Сессия аккаунта** хранится в `~/.protonvpn-session.json` (30 дней). Обновить: `cd /opt/proton-auto && HOME=/root/proton2 ./bin/protonvpn-wg-confgen --username <почта> --clear-session --list-configs --json` (спросит пароль и код 2FA).
 * **IPv6 на выходе:** `proton` и `proton-hy` получают адрес `2a07:b944::2:2/128` и маршрут `::/0`; xray узла выходит на сайты с AAAA через IPv6 (`UseIPv6v4`), клиентам IPv6 не раздаётся.
+
+## 🔁 РУ-реле (relay2) и OpenVPN на Keenetic — схема портов (04.12.2026)
+
+Один домен реле (`ru2`) обслуживает все узлы: **узел выбирается портом**, а не доменом. На реле порты `6N00..6N06` переписываются (DNAT) на один и тот же узел:
+
+| Порт | Куда на узле | Порт | Куда на узле |
+|---|---|---|---|
+| `6N00` | 50080 (OpenVPN, полный VPN) | `6N04` | 53080 (AWG 2.0 VPN) |
+| `6N01` | 50443 (OpenVPN, AntiZapret) | `6N05` | 53443 (AWG 2.0 AZ) |
+| `6N02` | 51080 (WG VPN) | `6N06` | 51821 (AWG 3.x) |
+| `6N03` | 51443 (WG AZ) | | |
+
+`N`: 1 DE1, 2 DE2, 3 LV1, 4 NL2, 5 DE4, 6 FI1, 7 FR1, 8 NL3. Родные порты (50443, 504, 443, 51080…) на реле ведут только на DE4; клиентские AWG3-порты 51900–51999 тоже на DE4, кроме 51937 (DE1) и 51909 (DE2).
+
+**Профили AntiZapret для OpenVPN не должны содержать `remote …6N00`/порты 50080/508/80:** они ведут на полный VPN-сервер (подсеть 10.28, `redirect-gateway`), и при медленном ответе AZ-порта клиент уходит на него: весь трафик идёт через узел, а списки маршрутов AntiZapret не загружаются.
+
+**Keenetic/Netcraze (OpenVPN-клиент):**
+* `server-poll-timeout` в профиле не меньше 150: рукопожатие с шумом (`patch-openvpn.sh`) идёт до ~110 с, а при коротком таймауте клиент перескакивает на следующий `remote`.
+* Для IPv6 на каждом интерфейсе нужна команда `interface OpenVPNn ipv6 address auto`. Без неё NDM не применяет выданный сервером `ifconfig-ipv6` и не ставит `route-ipv6` (IPv6-маршрутов 0, весь трафик идёт по IPv4). С ней появляется адрес `fd29:10::N` и ~120 IPv6-маршрутов.
+* IPv6-литерал в endpoint WireGuard прошивка 5.2.0 не принимает; IPv6-транспорт возможен только для OpenVPN (`remote <IPv6> <порт> udp6`).
+* NAT66 для LAN → туннель (`ip6tables -t nat -A POSTROUTING -o nwg+ ! -s fd29::/16 -j MASQUERADE` и `FORWARD -i br+ -o nwg+ -j ACCEPT`) ставится хуком `/opt/etc/ndm/netfilter.d/94-az-v6.sh`.
+
+**Списки:** TikTok и домены ByteDance вынесены в `exclude-hosts` (идут напрямую, не через VPS). `servarr.com` исключён, чтобы проверки Prowlarr/FlareSolverr не шли через выход Proton.
+
+**DNS (kresd):** `anthropic.com`, `claude.ai`, `claude.com` без AAAA (как Meta) — Claude всегда по IPv4. Версия `proxy.py` с `v6_tunnel()` обязана стоять на всех узлах: старая режет AAAA у всех WARP-доменов (Cloudflare и др.), и трафик остаётся на IPv4.
