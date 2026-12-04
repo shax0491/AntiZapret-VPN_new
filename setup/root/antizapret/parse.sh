@@ -215,6 +215,10 @@ route ADD $FAKE_IP.0.0 MASK 255.254.0.0 10.9.0.1" > result/keenetic-amneziawg3-r
 	if [[ -f result/DEFAULT ]] && ! diff -q result/DEFAULT /etc/openvpn/server/ccd/DEFAULT; then
 		cp -f result/DEFAULT /etc/openvpn/server/ccd/DEFAULT
 	fi
+	# dual-клиенты OpenVPN: ccd-dual/<CN> = строка ifconfig-push (10.29.3.x, kresd отдаёт им AAAA); ccd/<CN> = DEFAULT + эта строка
+	for f in /etc/openvpn/server/ccd-dual/*; do
+		[[ -f "$f" ]] && cat /etc/openvpn/server/ccd/DEFAULT "$f" > "/etc/openvpn/server/ccd/${f##*/}"
+	done
 
 	echo -n ", $FAKE_IP.0.0/15" > result/ips
 	awk '{printf ", %s", $0}' result/route-ips.txt >> result/ips
