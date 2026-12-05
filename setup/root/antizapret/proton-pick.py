@@ -417,7 +417,9 @@ def v6_ok(iface: str) -> bool:
 def candidates(servers: list[dict], cfg: dict[str, str], st: dict, country: str, dead: set[str] = frozenset()) -> list[tuple]:
     """Если нужен IPv6 - только серверы с признаком IPv6; нет в своей стране (в Латвии их нет вовсе) - соседние страны."""
     if want_v6(cfg):
-        for c in [country] + [n for n in NEIGHBORS.get(country, []) if n != country]:
+        # соседняя страна - только если в своей у Proton вовсе нет IPv6-серверов (Латвия); иначе страна выхода обязана совпадать с узлом
+        own_v6 = any(s.get("country") == country and "ipv6" in {f.lower() for f in s.get("features", [])} for s in servers)
+        for c in ([country] if own_v6 else [country] + [n for n in NEIGHBORS.get(country, []) if n != country]):
             r = _candidates(servers, cfg, st, c, dead, True)
             if r:
                 return r
@@ -605,7 +607,7 @@ def move(iface: str, cur: dict, servers: list[dict], cfg: dict[str, str], st: di
     cur_srv, _ = find_server(servers, cur["pub"])
     if not cur_srv:
         return f"{why}; текущего сервера нет в списке Proton - не меняю"
-    ranked = [c for c in candidates(servers, cfg, st, cur_srv["country"])
+    ranked = [c for c in candidates(servers, cfg, st, own_country(st) or cur_srv["country"])
               if c[3]["entry_ip"] != cur["ip"] and int(c[2].get("load") or 100) < MOVE_LOAD]
     if not ranked:
         return f"{why}; другого сервера в {cur_srv['country']} нет"
@@ -662,7 +664,7 @@ def repick(iface: str, servers: list[dict], cfg: dict[str, str], st: dict) -> st
         return "текущего сервера нет в списке Proton"
     old_priv = run(["wg", "show", iface, "private-key"]).stdout.strip()
     old_speed, old_rtt = best_speed(iface), rtt_ms(iface)
-    ranked = [c for c in candidates(servers, cfg, st, cur_srv["country"]) if int(c[2].get("load") or 100) < MOVE_LOAD]
+    ranked = [c for c in candidates(servers, cfg, st, own_country(st) or cur_srv["country"]) if int(c[2].get("load") or 100) < MOVE_LOAD]
     targets = [c[2] for c in ranked if c[3]["entry_ip"] != cur["ip"]][:1] + [cur_srv]
     note = f"было {cur_srv['name']} {old_speed} Мбит/с {old_rtt and round(old_rtt)} мс"
     for s in targets:
@@ -704,7 +706,7 @@ def rekey_other_server(iface: str, cur: dict, cfg: dict[str, str], ist: dict, se
     ключ под лучший по пингу и загрузке сервер той же страны (до 3 попыток). Подключение одно вместо
     прежнего мёртвого - лимит аккаунта не растёт. Не заработало - возвращаем прежний ключ."""
     srv, _ = find_server(servers, cur["pub"])
-    country = srv["country"] if srv else (ist.get("server") or "")[:2]
+    country = own_country(st) or (srv["country"] if srv else (ist.get("server") or "")[:2])
     if not re.fullmatch(r"[A-Z]{2}", country or ""):
         country = own_country(st)
     ranked = [c for c in candidates(servers, cfg, st, country)
@@ -749,7 +751,7 @@ def try_alternates(iface: str, cur: dict, servers: list[dict], cfg: dict[str, st
     (меняются только Endpoint и PublicKey сервера), проверка рукопожатием и https через интерфейс.
     Ключ не выпускается, лимит перевыпуска не тратится. Ничего не подошло - пир возвращён прежний."""
     srv, _ = find_server(servers, cur["pub"])
-    country = srv["country"] if srv else own_country(st)
+    country = own_country(st) or (srv["country"] if srv else "")
     seen, names = {cur["ip"].rsplit(".", 2)[0]}, []
     for _, rtt, s, ep in candidates(servers, cfg, st, country, set(ist.get("dead", {}))):
         net = ep["entry_ip"].rsplit(".", 2)[0]
