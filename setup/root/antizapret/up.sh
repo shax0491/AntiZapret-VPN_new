@@ -830,6 +830,12 @@ nft add chain ip antizapret mapping_hook '{ type nat hook prerouting priority -5
 nft add rule ip antizapret mapping_hook ip saddr $IP.28.0.0/15 ip daddr $FAKE_IP.0.0/15 dnat to ip daddr map @mapping
 nft add chain ip antizapret warp_hook '{ type filter hook prerouting priority -150 ; policy accept ; }'
 nft add rule ip antizapret warp_hook ip saddr $IP.28.0.0/15 ip daddr $FAKE_IP.0.0/15 ip daddr @warp meta mark set 0x2
+# config/include-direct-hosts.txt: реальные IPv4 этих доменов (их кладёт proxy.py) выходят с нативного IP узла, мимо Proton/WARP.
+# Метка 0x1f41 ставится ПОСЛЕ DNAT (priority 10) и перекрывает метку egress-guard 0x1f40; правило 800 отправляет её в main
+nft list set ip antizapret direct &>/dev/null || nft add set ip antizapret direct '{ type ipv4_addr ; flags timeout ; size 65536 ; }'
+nft add chain ip antizapret direct_hook '{ type filter hook prerouting priority 10 ; policy accept ; }'
+nft add rule ip antizapret direct_hook ip daddr @direct meta mark set 0x1f41
+ip rule add fwmark 0x1f41 lookup main priority 800 2>/dev/null || true
 # Fake-IPv6 (IPV6_MODE=c, только split-слои): карта mapping6 и DNAT fake->real, как mapping_hook у IPv4
 if [[ "$ENABLE_IPV6" == 'y' && "$IPV6_MODE" == 'c' ]]; then
 	nft add table ip6 antizapret

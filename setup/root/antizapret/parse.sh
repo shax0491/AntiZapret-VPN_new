@@ -101,6 +101,26 @@ if [[ ! -f "config/exclude-warp-hosts.txt" ]]; then
 #' > config/exclude-warp-hosts.txt
 fi
 
+if [[ ! -f "config/include-direct-hosts.txt" ]]; then
+	echo '# Добавление доменов, которые должны выходить в интернет с нативного IP узла (мимо Proton и WARP)
+# Нужно сервисам, которые блокируют выходные адреса Proton/WARP (например, часть сайтов за Cloudflare)
+# Домены из этого списка автоматически маршрутизируются через AntiZapret VPN, отдельно добавлять в include-hosts.txt не нужно
+# Работает только для IPv4: AAAA-записи этих доменов клиентам не отдаются
+#
+# Формат записи: example.com
+# Где:
+#   example.com - доменное имя в кодировке ASCII или Punycode
+#
+# Примеры записи:
+#   subdomain.example.com  - добавление домена третьего уровня subdomain.example.com и всех его поддоменов
+#   example.com            - добавление домена второго уровня example.com и всех его поддоменов
+#   com                    - добавление домена верхнего уровня com и всех его поддоменов
+#   xn--80aswg.xn--p1ai    - добавление домена второго уровня сайт.рф и всех его поддоменов (кодировка Punycode)
+#
+# Строки начинающиеся с # это комментарии и они не обрабатываются
+#' > config/include-direct-hosts.txt
+fi
+
 if [[ ! -f "config/warp-rpz.txt" ]]; then
 	echo '; Настройка RPZ для маршрутизации через WARP
 ;' > config/warp-rpz.txt
@@ -337,11 +357,13 @@ if [[ -z "$1" || "$1" == 'host' || "$1" == 'hosts' || "$1" == 'noclear' || "$1" 
 		sleep 5
 	fi
 
-	sed -E 's/[\r[:space:]]+//g; /^\.$/!{/^[[:punct:]]/d;}; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' download/*include-hosts.txt config/*include-hosts.txt > temp/include-hosts.txt
+	sed -E 's/[\r[:space:]]+//g; /^\.$/!{/^[[:punct:]]/d;}; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' download/*include-hosts.txt config/*include-hosts.txt config/include-direct-hosts.txt > temp/include-hosts.txt
 	sed -E 's/[\r[:space:]]+//g; /^[[:punct:]]/d; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' download/*exclude-hosts.txt config/*exclude-hosts.txt | sort -u > temp/exclude-hosts.txt
 	sed -E 's/[\r[:space:]]+//g; /^[[:punct:]]/d; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' download/*remove-hosts.txt config/*remove-hosts.txt | sort -u > temp/remove-hosts.txt
 	sed -E 's/[\r[:space:]]+//g; /^\.$/!{/^[[:punct:]]/d;}; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' download/*include-warp-hosts.txt config/*include-warp-hosts.txt | sort -u > result/include-warp-hosts.txt
 	sed -E 's/[\r[:space:]]+//g; /^[[:punct:]]/d; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' config/*exclude-warp-hosts.txt | sort -u > result/exclude-warp-hosts.txt
+	sed -E 's/[\r[:space:]]+//g; /^[[:punct:]]/d; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' config/include-direct-hosts.txt | sort -u > result/include-direct-hosts.txt
+	chmod 644 result/include-direct-hosts.txt
 
 	# nice/ionice: обработка ~3.3М строк из download/*domain.txt через sed+idn
 	# даёт кратковременный (~4 сек), но заметный пик CPU на обоих ядрах разом
