@@ -234,6 +234,8 @@ iptables -w -t nat -D PREROUTING -s $IP.29.0.0/16 ! -d $FAKE_IP.0.0/15 -j CONNMA
 # Mapping fake IP to real IP / WARP (nft, апстрим 02.11): снимаем хуки, карта и набор остаются
 nft flush chain ip antizapret mapping_hook 2>/dev/null
 nft delete chain ip antizapret mapping_hook 2>/dev/null
+nft flush chain ip antizapret direct_hook 2>/dev/null
+nft delete chain ip antizapret direct_hook 2>/dev/null
 nft flush chain ip antizapret warp_hook 2>/dev/null
 nft delete chain ip antizapret warp_hook 2>/dev/null
 # карта mapping6 переживает перезапуск, удаляется только хук (как у IPv4)

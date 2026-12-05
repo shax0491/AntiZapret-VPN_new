@@ -12,14 +12,8 @@
 #   .                      - добавление всех доменов (исключения задаются в config/exclude-hosts.txt)
 #
 # Строки начинающиеся с # это комментарии и они не обрабатываются
-#
 
-
-
-
-
-
-
+# --- Социальные сети ---
 pinterest.com
 ru.pinterest.com
 api.pinterest.com
@@ -27,5 +21,5 @@ pinimg.com
 i.pinimg.com
 s.pinimg.com
 
-# Cloudflare Turnstile: имя brunhild.* имеет только AAAA; split-DNS отдавал пустой AAAA, капча на speed.cloudflare.com не грузилась
+# --- Cloudflare Turnstile (капча): имя имеет только AAAA ---
 brunhild.challenges.cloudflare.com

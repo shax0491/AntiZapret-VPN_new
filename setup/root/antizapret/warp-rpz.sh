@@ -23,6 +23,14 @@ else
 fi
 sed '/^\.$/ s/.*/*. CNAME ./; t; s/$/ CNAME ./; p; s/^/*./' result/include-warp-hosts.txt >> "$tmp"
 sed '/^\.$/ s/.*/*. CNAME rpz-passthru./; t; s/$/ CNAME rpz-passthru./; p; s/^/*./' result/exclude-warp-hosts.txt >> "$tmp"
+# домены из include-direct-hosts идут с нативного IP узла: убираем их из warp.rpz (в режиме 3 туда копируется вся proxy.rpz).
+# rpz-passthru здесь нельзя: kresd применяет warp.rpz первым, PASS обошёл бы и proxy.rpz (домен ушёл бы мимо AntiZapret)
+if [[ -s result/include-direct-hosts.txt ]]; then
+	sed 's/$/ CNAME ./; p; s/^/*./' result/include-direct-hosts.txt > "$tmp.direct"
+	grep -v -F -x -f "$tmp.direct" "$tmp" > "$tmp.f" || true
+	mv -f "$tmp.f" "$tmp"
+	rm -f "$tmp.direct"
+fi
 sed 's/\r//g; /^;/d; /^$/d' config/*warp-rpz.txt >> "$tmp"
 cp "$tmp" result/warp.rpz
 chmod 644 result/warp.rpz

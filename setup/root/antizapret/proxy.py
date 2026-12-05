@@ -24,6 +24,10 @@ class ProxyResolver(BaseResolver):
         if mapping.returncode:
             subprocess.run(["/usr/sbin/nft","add","table","ip","antizapret"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False,env=self._env)
             subprocess.run(["/usr/sbin/nft","add","map","ip","antizapret","mapping","{","type","ipv4_addr",":","ipv4_addr",";","size","131072",";","}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
+        subprocess.run(["/usr/sbin/nft","add","set","ip","antizapret","direct","{","type","ipv4_addr",";","flags","timeout",";","size","65536",";","}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False,env=self._env)
+        self._direct=set()
+        self._direct_ts=0
+        self._direct_mtime=0
         warp_ips=set()
         warp=subprocess.run(["/usr/sbin/nft","list","set","ip","antizapret","warp"],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,env=self._env)
         if warp.returncode:
@@ -152,6 +156,33 @@ class ProxyResolver(BaseResolver):
             subprocess.run(["/usr/sbin/nft","-f","-"],input="\n".join(rules).encode(),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
             print(f"Expired: {len(expired)} fake IPs")
 
+    DIRECT_LIST="/root/antizapret/result/include-direct-hosts.txt"
+
+    def is_direct(self,qname):
+        """Домен из include-direct-hosts (с поддоменами): его IPv4 выходят с нативного IP узла, мимо Proton/WARP."""
+        now=time.time()
+        if now-self._direct_ts>10:
+            self._direct_ts=now
+            try:
+                mt=os.stat(self.DIRECT_LIST).st_mtime
+                if mt!=self._direct_mtime:
+                    with open(self.DIRECT_LIST,encoding="utf-8") as f:
+                        self._direct={l.strip().lower() for l in f if l.strip() and not l.startswith("#")}
+                    self._direct_mtime=mt
+            except OSError:
+                self._direct=set()
+        if not self._direct:
+            return False
+        name=qname.rstrip(".").lower()
+        while name:
+            if name in self._direct:
+                return True
+            _,_,name=name.partition(".")
+        return False
+
+    def add_direct(self,real_ip):
+        subprocess.run(["/usr/sbin/nft","add","element","ip","antizapret","direct","{",real_ip,"timeout","3h","}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False,env=self._env)
+
     def v6_tunnel(self):
         now=time.time()
         if now-getattr(self,"_v6t_ts",0)>5:
@@ -166,6 +197,10 @@ class ProxyResolver(BaseResolver):
 
     def resolve(self,request,handler):
         warp=handler.server.warp
+        direct=self.is_direct(str(request.q.qname))
+        if direct and request.q.qtype==QTYPE.AAAA:
+            # домен идёт с нативного IPv4 узла: AAAA пустой, клиент остаётся на IPv4 (на узлах без нативного IPv6 иначе выхода нет)
+            return request.reply()
         fake6=self.fake6 if request.q.qtype==QTYPE.AAAA else None
         if fake6 and warp and not self.v6_tunnel():
             # IPv6 split-клиентов выходит нативно (IPV6_EGRESS=native): v6 через WARP-слой не поддерживается, пустой ответ,
@@ -189,6 +224,8 @@ class ProxyResolver(BaseResolver):
                     if record.rtype!=QTYPE.A:
                         continue
                     real_ip=str(record.rdata)
+                    if direct:
+                        self.add_direct(real_ip)
                     fake_ip=self.get_fake_ip(real_ip,now,warp)
                     if not fake_ip:
                         reply=request.reply()
