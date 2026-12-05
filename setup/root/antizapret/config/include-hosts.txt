@@ -26,3 +26,6 @@ api.pinterest.com
 pinimg.com
 i.pinimg.com
 s.pinimg.com
+
+# Cloudflare Turnstile: имя brunhild.* имеет только AAAA; split-DNS отдавал пустой AAAA, капча на speed.cloudflare.com не грузилась
+brunhild.challenges.cloudflare.com
