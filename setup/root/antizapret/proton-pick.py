@@ -416,6 +416,13 @@ def v6_ok(iface: str) -> bool:
 
 def candidates(servers: list[dict], cfg: dict[str, str], st: dict, country: str, dead: set[str] = frozenset()) -> list[tuple]:
     """Если нужен IPv6 - только серверы с признаком IPv6; нет в своей стране (в Латвии их нет вовсе) - соседние страны."""
+    r = _candidates_raw(servers, cfg, st, country, dead)
+    pref = [p.strip() for p in cfg.get("PREFER_NET_" + CUR_IFACE.upper().replace("-", "_"), "").split(",") if p.strip()]
+    hit = [c for c in r if any(c[3]["entry_ip"].startswith(p) for p in pref)] if pref else []
+    return hit or r   # PREFER_NET_<ИНТЕРФЕЙС>=217.138.216. - предпочесть подсети серверов (репутация выходных IP), нет таких - как есть
+
+
+def _candidates_raw(servers: list[dict], cfg: dict[str, str], st: dict, country: str, dead: set[str]) -> list[tuple]:
     if want_v6(cfg):
         # соседняя страна - только если в своей у Proton вовсе нет IPv6-серверов (Латвия); иначе страна выхода обязана совпадать с узлом
         own_v6 = any(s.get("country") == country and "ipv6" in {f.lower() for f in s.get("features", [])} for s in servers)
@@ -655,6 +662,8 @@ def repick(iface: str, servers: list[dict], cfg: dict[str, str], st: dict) -> st
     """Ручной подбор (--repick): именной ключ под лучший по пингу и загрузке сервер той же страны,
     оставляем, если быстрее прежнего на 10%; иначе - именной ключ под прежний сервер. Ненужные
     ключи сервер ключей отзывает (confirm). Сервер ключей пускает подборы по одному на все узлы."""
+    global CUR_IFACE
+    CUR_IFACE = iface
     ist = st.setdefault("ifaces", {}).setdefault(iface, {})
     cur = peer(iface)
     if not cur or not healthy(iface):
@@ -681,6 +690,9 @@ def repick(iface: str, servers: list[dict], cfg: dict[str, str], st: dict) -> st
         # лучше = пинг ниже на 5+ мс без потери скорости больше 10%, или скорость выше на 10%+ без роста пинга больше 5 мс
         better = rt is not None and old_rtt is not None and (
             (rt <= old_rtt - 5 and sp >= old_speed * 0.9) or (sp >= old_speed * 1.1 and rt <= old_rtt + 5))
+        pref = [p.strip() for p in cfg.get("PREFER_NET_" + iface.upper().replace("-", "_"), "").split(",") if p.strip()]
+        if good and not same and pref and k["entry_ip"].startswith(tuple(pref)) and sp >= old_speed * 0.5 and not cur["ip"].startswith(tuple(pref)):
+            better = True   # предпочтительная подсеть (репутация выходных IP) важнее нескольких мс
         if good and geo_ok(g) and (same or better):
             persist_private_key(iface, k["private_key"])
             persist(iface, s, {"public_key": k["public_key"], "entry_ip": k["entry_ip"]}, k["port"])
