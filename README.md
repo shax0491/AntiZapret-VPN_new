@@ -349,6 +349,7 @@ systemctl daemon-reload && systemctl enable --now proton-auto.timer   # спис
 
 Если при установке для AntiZapret VPN выбран режим WARP **"3) Domain"** или **"4) Custom"** (пункт "Choose Cloudflare WARP for AntiZapret VPN"), исходящий трафик для конкретных доменов можно направить через WARP/Proton отдельно от обычного антизапретовского туннеля:
 
+* **`config/include-direct-hosts.txt`** — домены, которые идут через AntiZapret VPN, но выходят в интернет с **нативного IP узла**, мимо Proton/WARP (нужно сервисам, которые режут адреса Proton/WARP, например порталу qde.com за Cloudflare). Формат такой же, как у `include-hosts.txt`; отдельно добавлять домен в `include-hosts.txt` не нужно. Только IPv4: AAAA этих доменов клиентам не отдаётся. Работает и при включённом `az-guard` (kill-switch пропускает метку `0x1f41`). Применить: `/root/antizapret/doall.sh`.
 * **`config/include-warp-hosts.txt`** — домены, чей исходящий трафик пойдёт через WARP/Proton (формат такой же, как у `include-hosts.txt`).
 * **`config/exclude-warp-hosts.txt`** — домены, которые нужно исключить из маршрутизации через WARP.
 
