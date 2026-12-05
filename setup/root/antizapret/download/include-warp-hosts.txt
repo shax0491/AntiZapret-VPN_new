@@ -12,7 +12,37 @@ stun.conversations.im
 stun.ui.com
 stun.pubnub.com
 stun.voip.blackberry.com
-cloudflare.com
 #openai.com
 #chatgpt.com
 # НЕ РЕДАКТИРУЙТЕ ЭТОТ ФАЙЛ!
+
+# --- 05.12.2026: домены, которым нужен Proton (IP дата-центров режутся). Действует в режимах ANTIZAPRET_WARP=3/4 ---
+# ИИ
+anthropic.com
+claude.ai
+claude.com
+openai.com
+chatgpt.com
+oaiusercontent.com
+gemini.google.com
+aistudio.google.com
+notebooklm.google.com
+generativelanguage.googleapis.com
+perplexity.ai
+x.ai
+grok.com
+midjourney.com
+copilot.microsoft.com
+poe.com
+huggingface.co
+mistral.ai
+# платежи
+paypal.com
+stripe.com
+wise.com
+# сервисы, отсекающие дата-центры
+spotify.com
+netflix.com
+linkedin.com
+onlyfans.com
+dolby.com

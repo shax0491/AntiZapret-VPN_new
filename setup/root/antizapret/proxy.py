@@ -178,7 +178,7 @@ class ProxyResolver(BaseResolver):
                 data=request.send(self.dns,self.dns_port,tcp=True,timeout=self.dns_timeout)
             reply=DNSRecord.parse(data)
             if fake6:
-                if not fake6.rewrite_aaaa(reply,time.time(),self.dns_ttl):
+                if not fake6.rewrite_aaaa(reply,time.time(),self.dns_ttl,warp):
                     reply=request.reply()
                     reply.header.rcode=RCODE.SERVFAIL
                     return reply

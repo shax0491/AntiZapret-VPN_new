@@ -8,6 +8,8 @@ LAYERS="AZ-WG:antizapret:10.29.8.0/24: AZ-AWG:antizapret2:10.29.9.0/24: VPN-WG:v
 # ВНИМАНИЕ: правила "oif <egress> lookup ..." (prio 1000/1001) сюда НЕ класть: их добавляет PostUp wg-quick (ip rule add без проверки),
 # а --boot ставит BASE_RULES раньше туннелей -> "File exists", wg-quick@proton падает и удаляет интерфейс (ребут LV1 20.11).
 # Базовые policy-правила AntiZapret/Proton, которые монитор возвращает после networkctl reconfigure ("семейство|аргументы ip rule add").
+# ANTIZAPRET_WARP=3/4 (Proton только по спискам): правила 13335/13337 ДОЛЖНЫ быть с "fwmark 0x2", иначе монитор вернёт безусловное
+# правило и весь трафик АнтиЗапрета снова пойдёт в Proton, а после правки файла монитор надо перезапустить: systemctl restart az-egress-monitor.
 BASE_RULES="-4|from 10.29.0.0/16 to 10.29.0.0/16 lookup main priority 5000
 -4|from 10.9.0.0/24 to 10.9.0.0/24 lookup main priority 5000
 -4|from 10.9.1.0/24 to 10.9.1.0/24 lookup main priority 5000

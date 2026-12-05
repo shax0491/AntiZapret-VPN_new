@@ -239,6 +239,8 @@ nft delete chain ip antizapret warp_hook 2>/dev/null
 # карта mapping6 переживает перезапуск, удаляется только хук (как у IPv4)
 nft flush chain ip6 antizapret mapping_hook 2>/dev/null
 nft delete chain ip6 antizapret mapping_hook 2>/dev/null
+nft flush chain ip6 antizapret warp6_hook 2>/dev/null
+nft delete chain ip6 antizapret warp6_hook 2>/dev/null
 # IPv6: правила из up.sh (режимы b/c) и маршрутизация выхода
 if [[ -f /run/antizapret-ipv6.state ]]; then
 	IPV6_OUT_INTERFACE="$(sed -n 's/^interface=//p' /run/antizapret-ipv6.state)"
