@@ -6,7 +6,7 @@
 адресами из fd00:30::/64, пары fake->real пишутся в nft-карту
 `ip6 antizapret mapping6` (dnat через mapping_hook).
 
-shortcut: v6 без WARP, как в v4 только нативный выход
+warp=True (домены include-warp): отдельные fake-адреса в наборе warp6; маршрут по ним - up.sh (ANTIZAPRET_WARP=3/4)
 """
 
 import ipaddress
@@ -51,6 +51,14 @@ class Fake6:
         """
         with self.lock:
             self._run(["add", "table", "ip6", "antizapret"])
+            # warp6: fake-адреса доменов из include-warp-hosts (маркируются 0x2 в up.sh, режимы ANTIZAPRET_WARP=3/4)
+            ws = self._run(["list", "set", "ip6", "antizapret", "warp6"])
+            if ws.returncode != 0:
+                self._run(["add", "set", "ip6", "antizapret", "warp6", '{ type ipv6_addr ; size 131072 ; }'])
+                warp_fakes = set()
+            else:
+                warp_fakes = {self._c(a) for a in re.findall(r"[0-9a-fA-F]*:[0-9a-fA-F:]+", getattr(ws, "stdout", "") or "")
+                              if a.count(":") >= 2}
             r = self._run(["list", "map", "ip6", "antizapret", "mapping6"])
             if r.returncode != 0:
                 self._run(["add", "map", "ip6", "antizapret", "mapping6",
@@ -75,11 +83,11 @@ class Fake6:
                 if (n < 1 or n > self.size or fake not in self.network
                         or n in used
                         or fake.compressed in fake2real
-                        or real.compressed in real2fake):
+                        or (real.compressed, fake.compressed in warp_fakes) in real2fake):
                     self._flush_and_raise()
                 used.add(n)
                 fake2real[fake.compressed] = real.compressed
-                real2fake[real.compressed] = (fake.compressed, time.time())
+                real2fake[(real.compressed, fake.compressed in warp_fakes)] = (fake.compressed, time.time())
             self.real2fake = real2fake
             self.fake2real = fake2real
             if used:
@@ -90,15 +98,16 @@ class Fake6:
                 self.next_n = 1
                 self.freed = []
 
-    def get(self, real_ip, now):
+    def get(self, real_ip, now, warp=False):
         """Возвращает fake для real; повтор → тот же fake; пул исчерпан → None;
-        ошибка nft → откат состояния и None."""
+        ошибка nft → откат состояния и None. warp=True: отдельный fake, он же в наборе warp6."""
         real = self._c(real_ip)
+        key = (real, bool(warp))
         with self.lock:
-            item = self.real2fake.get(real)
+            item = self.real2fake.get(key)
             if item:
                 fake, _ = item
-                self.real2fake[real] = (fake, now)
+                self.real2fake[key] = (fake, now)
                 return fake
             if self.freed:
                 n = self.freed.pop()
@@ -108,12 +117,16 @@ class Fake6:
             else:
                 return None
             fake = (self.network.network_address + n).compressed
-            self.real2fake[real] = (fake, now)
+            self.real2fake[key] = (fake, now)
             self.fake2real[fake] = real
             r = self._run(["add", "element", "ip6", "antizapret", "mapping6",
                            "{ %s : %s }" % (fake, real)])
+            if r.returncode == 0 and warp:
+                r = self._run(["add", "element", "ip6", "antizapret", "warp6", "{ %s }" % fake])
+                if r.returncode != 0:
+                    self._run(["delete", "element", "ip6", "antizapret", "mapping6", "{ %s }" % fake])
             if r.returncode != 0:
-                del self.real2fake[real]
+                del self.real2fake[key]
                 del self.fake2real[fake]
                 self.freed.append(n)  # откат состояния
                 return None
@@ -122,34 +135,37 @@ class Fake6:
     def expire(self, now, ttl):
         """Удаляет просроченные (now - used > ttl) одним `nft -f -`, возвращает число."""
         with self.lock:
-            stale = [real for real, (_, used) in self.real2fake.items()
+            stale = [key for key, (_, used) in self.real2fake.items()
                      if now - used > ttl]
             if not stale:
                 return 0
-            fakes = [self.real2fake[real][0] for real in stale]
+            fakes = [self.real2fake[key][0] for key in stale]
             body = "delete element ip6 antizapret mapping6 { %s }" % ", ".join(fakes)
+            wf = [self.real2fake[key][0] for key in stale if key[1]]
+            if wf:
+                body += "\ndelete element ip6 antizapret warp6 { %s }" % ", ".join(wf)
             r = self._run(["-f", "-"], input=body)
             if r.returncode != 0:
                 return 0
             base = int(self.network.network_address)
-            for real in stale:
-                fake, _ = self.real2fake.pop(real)
+            for key in stale:
+                fake, _ = self.real2fake.pop(key)
                 del self.fake2real[fake]
                 self.freed.append(int(ipaddress.IPv6Address(fake)) - base)
             return len(stale)
 
-    def rewrite_aaaa(self, reply, now, ttl_dns):
+    def rewrite_aaaa(self, reply, now, ttl_dns, warp=False):
         """Заменяет все AAAA в dnslib DNSRecord на Fake6, TTL=ttl_dns.
         False, если get() для любой записи вернул None (A-записи не трогает)."""
         targets = []
         for record in reply.rr:
             if record.rtype != QTYPE.AAAA:
                 continue
-            fake = self.get(str(record.rdata), now)
+            fake = self.get(str(record.rdata), now, warp)
             if fake is None:
                 return False
             targets.append((record, fake))
-        # shortcut: v6 без WARP, как в v4 только нативный выход
+        # warp=True (домены include-warp): отдельные fake-адреса в наборе warp6; маршрут по ним - up.sh (ANTIZAPRET_WARP=3/4)
         for record, fake in targets:
             record.ttl = ttl_dns
             record.rdata = AAAA(fake)

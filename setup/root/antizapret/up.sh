@@ -390,6 +390,8 @@ IPV6_EGRESS="${IPV6_EGRESS:-native}"
 IPV6_STATE=/run/antizapret-ipv6.state
 IPV6_ROUTE_TABLE=13337
 IPV6_OUT_INTERFACE=''
+IPV6_WARP_BYLIST=''
+IPV6_UNLISTED_IF=''
 IPV6_REASON=''
 IPV6_REQUESTED_MODE="$IPV6_MODE"
 
@@ -398,6 +400,9 @@ ipv6_egress_clean() {
 	while ip -6 rule del priority 10007 2>/dev/null; do :; done
 	while ip -6 rule del priority 10008 2>/dev/null; do :; done
 	while ip -6 rule del priority 10009 2>/dev/null; do :; done
+	while ip -6 rule del priority 10010 2>/dev/null; do :; done
+	while ip -6 rule del priority 10011 2>/dev/null; do :; done
+	ip -6 route flush table 13339 2>/dev/null || true
 	ip -6 route flush table 13338 2>/dev/null || true
 	ip -6 route flush table $IPV6_ROUTE_TABLE 2>/dev/null || true
 }
@@ -449,6 +454,22 @@ else
 			for c in warp-vpn $fallback_if; do
 				ipv6_tunnel_up "$c" 13338 fd28::/16 10008 && { IPV6_OUT_INTERFACE_FULL="$c"; break; }
 			done
+			# ANTIZAPRET_WARP=3/4: IPv6 по спискам. Домены include-warp (fake-адреса в наборе warp6 помечаются 0x2 в хуке ниже)
+			# идут через warp-antizapret, остальной v6 split-слоя - нативно (основная таблица), а если у сервера нет рабочего
+			# нативного IPv6 - через запасной туннель $fallback_if (таблица 13339). Нет ни того ни другого - как раньше, весь v6 в warp.
+			IPV6_WARP_BYLIST=''; IPV6_UNLISTED_IF=''
+			if [[ "$ANTIZAPRET_WARP" == '3' || "$ANTIZAPRET_WARP" == '4' ]] && [[ "$IPV6_OUT_INTERFACE" == 'warp-antizapret' ]]; then
+				if ipv6_egress_ok "$DEFAULT_INTERFACE"; then
+					IPV6_UNLISTED_IF="$DEFAULT_INTERFACE"
+				elif [[ -n "$fallback_if" ]] && ipv6_tunnel_up "$fallback_if" 13339 fd29::/16 10010; then
+					IPV6_UNLISTED_IF="$fallback_if"
+				fi
+				if [[ -n "$IPV6_UNLISTED_IF" ]]; then
+					ip -6 rule del from fd29::/16 lookup 13337 priority 10006 2>/dev/null || true
+					ip -6 rule add from fd29::/16 fwmark 0x2 lookup 13337 priority 10006
+					IPV6_WARP_BYLIST=y
+				fi
+			fi
 			if [[ -z "$IPV6_OUT_INTERFACE" || -z "$IPV6_OUT_INTERFACE_FULL" ]]; then
 				IPV6_REASON="выход IPv6 ($IPV6_EGRESS) не отвечает (split: ${IPV6_OUT_INTERFACE:-нет}, full: ${IPV6_OUT_INTERFACE_FULL:-нет})"
 				ipv6_egress_clean
@@ -487,7 +508,7 @@ else
 	fi
 fi
 printf '%s\n' "$IPV6_MODE" > /etc/knot-resolver/ipv6-mode
-printf 'requested=%s\neffective=%s\negress=%s\ninterface=%s\ninterface_full=%s\nreason=%s\nupdated=%s\n' "$IPV6_REQUESTED_MODE" "$IPV6_MODE" "$IPV6_EGRESS" "$IPV6_OUT_INTERFACE" "$IPV6_OUT_INTERFACE_FULL" "$IPV6_REASON" "$(date +%s)" > "$IPV6_STATE"
+printf 'requested=%s\neffective=%s\negress=%s\ninterface=%s\ninterface_full=%s\nreason=%s\nupdated=%s\nbylist=%s\nunlisted=%s\n' "$IPV6_REQUESTED_MODE" "$IPV6_MODE" "$IPV6_EGRESS" "$IPV6_OUT_INTERFACE" "$IPV6_OUT_INTERFACE_FULL" "$IPV6_REASON" "$(date +%s)" "$IPV6_WARP_BYLIST" "$IPV6_UNLISTED_IF" > "$IPV6_STATE"
 
 for name in antizapret-udp antizapret-tcp vpn-udp vpn-tcp; do
 	conf="/etc/openvpn/server/$name.conf"
@@ -817,6 +838,14 @@ if [[ "$ENABLE_IPV6" == 'y' && "$IPV6_MODE" == 'c' ]]; then
 	nft delete chain ip6 antizapret mapping_hook 2>/dev/null || true
 	nft add chain ip6 antizapret mapping_hook '{ type nat hook prerouting priority -50 ; policy accept ; }'
 	nft add rule ip6 antizapret mapping_hook ip6 saddr { fd29:7::/32, fd29:8::/64, fd29:9::/64, fd29:10::/64, fd29:11::/64 } ip6 daddr fd00:30::/64 dnat to ip6 daddr map @mapping6
+	nft list set ip6 antizapret warp6 &>/dev/null || nft add set ip6 antizapret warp6 '{ type ipv6_addr ; size 131072 ; }'
+	nft flush chain ip6 antizapret warp6_hook 2>/dev/null || true
+	nft delete chain ip6 antizapret warp6_hook 2>/dev/null || true
+	if [[ "$IPV6_WARP_BYLIST" == 'y' ]]; then
+		nft add chain ip6 antizapret warp6_hook '{ type filter hook prerouting priority -150 ; policy accept ; }'
+		nft add rule ip6 antizapret warp6_hook ip6 saddr fd29::/16 ip6 daddr @warp6 meta mark set 0x2
+		ip6tables -w -I FORWARD 2 -s fd29::/16 -m mark --mark 0x2 ! -o warp-antizapret -j DROP
+	fi
 fi
 
 # IPv6: NAT66 клиентских ULA-подсетей, изоляция и ограничения по образцу IPv4 (fd28::/16 - Full-слои, fd29::/16 - split)
@@ -825,6 +854,7 @@ if [[ "$IPV6_MODE" != 'a' ]]; then
 		ip6tables -w -t nat -A POSTROUTING -s fd28::/15 -o $IPV6_OUT_INTERFACE -j MASQUERADE
 	else
 		ip6tables -w -t nat -A POSTROUTING -s fd29::/16 -o $IPV6_OUT_INTERFACE -j MASQUERADE
+		[[ -n "$IPV6_UNLISTED_IF" && "$IPV6_UNLISTED_IF" != "$IPV6_OUT_INTERFACE" ]] && ip6tables -w -t nat -A POSTROUTING -s fd29::/16 -o $IPV6_UNLISTED_IF -j MASQUERADE
 		ip6tables -w -t nat -A POSTROUTING -s fd28::/16 -o $IPV6_OUT_INTERFACE_FULL -j MASQUERADE
 	fi
 	# DNS split-клиентов - только IPv4-адрес сервера внутри туннеля; DNS/DoT по IPv6 мимо туннеля отклоняем,
