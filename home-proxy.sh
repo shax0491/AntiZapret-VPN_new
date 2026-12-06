@@ -29,12 +29,12 @@ else
 	echo
 	echo -e '\e[1;32mIPv6 relay for AntiZapret AmneziaWG 3\e[0m'
 	echo 'Для каждого узла нужны: имя (латиница), домен или IPv6 узла, свободный UDP-порт на этом сервере.'
-	echo 'Порт принято брать как у реле: база узла + 6 (DE1 6106, DE2 6206 ...), см. docs/relay-ports.md.'
+	echo 'Порт: любой свободный UDP из 51900-51999 (как в proxy.sh) — клиент подключается к нему же; свой порт на каждый узел.'
 	while :; do
 		read -rp 'Имя узла (пусто = закончить): ' -e NAME
 		[[ -z "$NAME" ]] && break
 		read -rp "Домен или IPv6 узла $NAME: " -e HOST
-		read -rp "UDP-порт на этом сервере для $NAME: " -e LPORT
+		read -rp "UDP-порт на этом сервере для $NAME (51900-51999): " -e -i $((51900 + ${#NODES[@]})) LPORT
 		NODES+=("$NAME=$HOST:$LPORT")
 	done
 fi
@@ -98,10 +98,12 @@ chmod +x /usr/local/bin/awg-v6-proxy.py
 
 cat > /usr/local/bin/awg-v6-run <<'S'
 #!/bin/bash
-# awg-v6-run <узел>-<порт>: UDP4:<порт> -> IPv6 узла (TARGET в /etc/awg-v6/<узел>.env), порт узла 51821
+# awg-v6-run <узел>-<порт>: UDP4:<порт> -> IPv6 узла (TARGET в /etc/awg-v6/<узел>.env)
 n=$1; node=${n%-*}; port=${n##*-}
 . /etc/awg-v6/$node.env
-exec /usr/bin/python3 /usr/local/bin/awg-v6-proxy.py "$port" "$TARGET" 51821
+# узел принимает AWG 3 на любом порту 51900-51999 (и на 51821); клиент подключается к этому же порту, как с proxy.sh
+d=51821; [ "$port" -ge 51900 ] && [ "$port" -le 51999 ] && d=$port
+exec /usr/bin/python3 /usr/local/bin/awg-v6-proxy.py "$port" "$TARGET" "$d"
 S
 chmod +x /usr/local/bin/awg-v6-run
 cat > /etc/systemd/system/awg-v6@.service <<'U'
@@ -125,7 +127,7 @@ for a in "${NODES[@]}"; do
 	echo "TARGET=$addr" > "/etc/awg-v6/$node.env"
 	systemctl enable --now "awg-v6@$node-$port" >/dev/null 2>&1
 	systemctl restart "awg-v6@$node-$port"
-	echo "$node: UDP $port -> [$addr]:51821 ($(systemctl is-active "awg-v6@$node-$port"))"
+	echo "$node: UDP $port -> [$addr]:$([ "$port" -ge 51900 ] && [ "$port" -le 51999 ] && echo $port || echo 51821) ($(systemctl is-active "awg-v6@$node-$port"))"
 done
 
 if [[ "$SSH_PROTECTION" == y ]]; then
@@ -146,10 +148,9 @@ fi
 
 cat <<'T'
 
-Готово. Дальше:
- 1. На роутере/хостере проброс UDP-портов выше на этот сервер (Keenetic: ip static udp <WAN> <порт> <MAC сервера>).
- 2. В панели: узел -> «Адреса подключения» -> строка  _2=<внешний IPv4 этого места>:<база реле узла>  (например _2=203.0.113.5:6100).
- 3. Создайте клиента AWG 3 с именем, оканчивающимся на _2 — панель выдаст конфиг с Endpoint на этот сервер.
+Готово. Дальше (как с proxy.sh):
+ 1. Если сервер за роутером — пробросьте эти UDP-порты на него (Keenetic: ip static udp <WAN> <порт> <MAC сервера>).
+ 2. В конфиге клиента AWG 3 замените в Endpoint адрес узла на IPv4 этого сервера и порт на выбранный выше (ключи не меняются).
  Смена адреса узла: echo TARGET=<IPv6> > /etc/awg-v6/<узел>.env; systemctl restart "awg-v6@<узел>-*"
  Журнал смен порта: journalctl -u "awg-v6@*" | grep -c reopen
 T
