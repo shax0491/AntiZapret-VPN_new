@@ -73,7 +73,7 @@ LAT_MAX = 0                    # мс: туннель медленнее пря�
                                # смена открывает новое подключение и при полном лимите аккаунта выбивает чужое)
 LOAD_MAX = 101                 # %: сервер загружен больше - «перегружен» (101 - не менять)
 LAT_BAD_RUNS = 3               # столько проверок подряд (по 5 минут) медленно - меняем сервер
-MOVE_EVERY = 6 * 3600          # не чаще одной смены сервера на туннель (DE3 тоже следит)
+MOVE_EVERY = 6 * 3600          # не чаще одной смены сервера на туннель (сервер ключей тоже следит)
 MOVE_LOAD = 70                 # на сервер загруженнее этого не переходим
 # Соседние страны: если в своей стране нет рабочего сервера Proton
 NEIGHBORS = {
@@ -342,7 +342,7 @@ def server_list(cfg: dict[str, str], st: dict) -> list[dict]:
             with open(cache, "w", encoding="utf-8") as f:
                 json.dump(data, f)
             return data
-    except Exception as e:  # noqa: BLE001 - нет связи с DE3: работаем по прошлому списку
+    except Exception as e:  # noqa: BLE001 - нет связи с сервером ключей: работаем по прошлому списку
         log(f"server list: {e}; using cache")
     try:
         with open(cache, encoding="utf-8") as f:

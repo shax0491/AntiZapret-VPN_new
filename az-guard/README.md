@@ -1,6 +1,6 @@
 # az-guard: egress-guard, реверс-туннель и IPv6 для узлов AntiZapret
 
-Принцип: **Ingress != Egress**. Трафик клиентов слоёв (AWG 1.5/2/3, WireGuard, OpenVPN) никогда не выходит напрямую с входного IP ноды: только в `EGRESS_IFACES` (Proton/WARP), иначе blackhole/DROP. Проверено на NL2 10.11.2026.
+Принцип: **Ingress != Egress**. Трафик клиентов слоёв (AWG 1.5/2/3, WireGuard, OpenVPN) никогда не выходит напрямую с входного IP ноды: только в `EGRESS_IFACES` (Proton/WARP), иначе blackhole/DROP. Проверено на боевой ноде.
 
 ## Что где лежит
 | Файл | Назначение |
@@ -43,7 +43,7 @@ cd /root/az-guard
 * После: `systemctl disable --now az-egress-monitor az-egress-guard`, затем `/root/az-test-backup-<TS>/restore.sh` (нужен файл `.armed`: `touch` его) либо вручную: `-D` jump'ы AZ_*, `ip rule del priority 900`, `ip route flush table 100`. Бэкапы правил: `iptables-save` перед применением.
 * Скрипты: предыдущая версия в `/root/az-guard.bak-<дата>/`.
 
-## Реверс-туннель NL2 -> дом (`azr1` <-> `Wireguard30`)
+## Реверс-туннель зарубежной ноды -> роутер (`azr1` <-> `Wireguard30`)
 Нода сама звонит на белый IP/IPv6 роутера, поэтому переживает бан входящих из РФ (conntrack ESTABLISHED + `PersistentKeepalive 25`).
 * Роутер (NDM): `interface Wireguard30` (`10.77.0.1/24`, `wireguard listen-port 41992`, `security-level private`), peer = публичный ключ ноды, `allow-ips 10.77.0.2/32`, `keepalive-interval 25`; `system configuration save`.
 * Нода: `azr1.conf.example` -> `/etc/wireguard/azr1.conf`, `systemctl enable --now wg-quick@azr1`.
@@ -55,16 +55,16 @@ cd /root/az-guard
 
 ## Известные ограничения
 * v6 через WARP на нодах нет (профили без `::/0`): аудит пишет `warp-antizapret / warp-vpn v6: выхода нет` - это не утечка, v6 клиентов идёт через proton, при его падении blackhole. Через Proton v6 есть.
-* Ребут проверен на LV1 (20.11): после старта guard-юнит, правила (v4+v6), цепочки, таблица 100, Proton/WARP, MTProxy восстанавливаются сами. Первый ребут выявил ошибку: `oif proton lookup 51820` в `BASE_RULES` вместе с PostUp wg-quick даёт `RTNETLINK: File exists`, `wg-quick@proton` падает. Правила `oif ...` в `BASE_RULES` не класть.
-* IPv6 слоёв: установщик `az-guard-install.sh` выставляет `HAS_IPV6=0`, если на хосте нет нативного v6, и не заполняет v6-подсети слоёв. Для панели (колонка IPv6) и NAT66 нужно `HAS_IPV6=1` и v6-подсети из адресов интерфейсов (`ip -6 addr show dev <iface> scope global`): awg1 `fd28:7::/64,fd29:7::/64`, antizapret-udp `fd29:10::/64`, antizapret-tcp `fd29:11::/64`, vpn-udp `fd28:10::/64`, vpn-tcp `fd28:11::/64`. Без `AZ_EGRESS_NAT` для этих подсетей v6 клиента уходит в Proton с ULA-источником и теряется (v4 при этом работает; случай роутера клиента AWG3 на NL2, 20.11).
+* Ребут проверен на боевой ноде: после старта guard-юнит, правила (v4+v6), цепочки, таблица 100, Proton/WARP, MTProxy восстанавливаются сами. Первый ребут выявил ошибку: `oif proton lookup 51820` в `BASE_RULES` вместе с PostUp wg-quick даёт `RTNETLINK: File exists`, `wg-quick@proton` падает. Правила `oif ...` в `BASE_RULES` не класть.
+* IPv6 слоёв: установщик `az-guard-install.sh` выставляет `HAS_IPV6=0`, если на хосте нет нативного v6, и не заполняет v6-подсети слоёв. Для панели (колонка IPv6) и NAT66 нужно `HAS_IPV6=1` и v6-подсети из адресов интерфейсов (`ip -6 addr show dev <iface> scope global`): awg1 `fd28:7::/64,fd29:7::/64`, antizapret-udp `fd29:10::/64`, antizapret-tcp `fd29:11::/64`, vpn-udp `fd28:10::/64`, vpn-tcp `fd28:11::/64`. Без `AZ_EGRESS_NAT` для этих подсетей v6 клиента уходит в Proton с ULA-источником и теряется (v4 при этом работает; случай роутера клиента AWG3 на боевой ноде).
 * Процедура на узле: `az-guard-install.sh --guard y --no-apply` -> проверить `/etc/az-guard.conf` (HAS_IPV6, v6-подсети, `BASE_RULES` без `oif`) -> `az-guard-test.sh --apply` -> снять его таймер отката и `.armed` -> `--apply` (при `RTNETLINK: File exists` повторить) -> `az-audit.sh` -> `--commit` -> `systemctl start az-egress-monitor` -> убрать остаточные `az-rollback-*.timer`.
 * `AZ_EGRESS_NAT` подразумевает MASQUERADE на egress; при наличии собственных SNAT-правил AntiZapret они дублируются безвредно (наша цепочка первая).
 
 ## Ревью и проверки (10.11.2026)
 * Ревью Kimi `KIMI-7D42F1A3`. Принято: новый `--apply` снимает таймеры предыдущих откатов (иначе старый откат сносил живую конфигурацию); jump сначала вставляется на позицию 1 и только потом удаляются дубли (нет окна без guard); `ensure_rules` не роняет монитор и логирует всё, кроме EEXIST; валидация `LAYERS`. Отклонено: удаление `BASE_RULES` в `restore.sh` (это штатные правила системы, не таблицы 100).
-* Живые тесты на NL2: теневой guard 6/6; сквозной через боевой WG `vpn` (временный peer + netns): клиент выходит с IP Proton, guard-счётчик растёт; `az-reverse-test` 7/7; `networkctl reconfigure` и `systemctl restart systemd-networkd` не стирают правила; смещённый jump и удалённые `ip rule` монитор возвращает за <=40 с; двойной `--apply` оставляет один таймер отката.
+* Живые тесты на боевой ноде: теневой guard 6/6; сквозной через боевой WG `vpn` (временный peer + netns): клиент выходит с IP Proton, guard-счётчик растёт; `az-reverse-test` 7/7; `networkctl reconfigure` и `systemctl restart systemd-networkd` не стирают правила; смещённый jump и удалённые `ip rule` монитор возвращает за <=40 с; двойной `--apply` оставляет один таймер отката.
 
 ## Установщик, IPv6 и статус реверса
 * **Установка:** `az-guard-install.sh --dualstack y|n --guard y|n --reverse y|n [--yes] [--no-apply] [--ingress-ip IP]` (вызывается из `setup.sh`; см. корневой README). Слои берутся из реально существующих интерфейсов (kernel-маршруты подсетей), `/etc/az-guard.conf` генерируется автоматически; самопроверка: `az-guard-install.test.sh` (нужен root + iproute2, создаёт и удаляет dummy-интерфейсы).
-* **IPv6 через Proton:** профиль Proton должен содержать `Address = <v4>/32, <v6>/128` и `AllowedIPs = 0.0.0.0/0, ::/0` (эталон NL2: `2a07:b944::2:2/128`); `warp-antizapret` на NL2 — тоже профиль Proton (не Cloudflare WARP). SNAT клиентов в v6 — цепочка `AZ_EGRESS_NAT` в `ip6tables -t nat`.
+* **IPv6 через Proton:** профиль Proton должен содержать `Address = <v4>/32, <v6>/128` и `AllowedIPs = 0.0.0.0/0, ::/0` (пример: `2a07:b944::2:2/128`); `warp-antizapret` на узле — тоже профиль Proton (не Cloudflare WARP). SNAT клиентов в v6 — цепочка `AZ_EGRESS_NAT` в `ip6tables -t nat`.
 * **Reverse-Tunnel и IPv6 на домашнем роутере:** тестировались 10.11.2026 и **сняты** (на роутере остаётся только штатный Mihomo; раздача IPv6 в LAN давала утечку мимо Mihomo). Боевой реверс создаётся панелью AdminPanel, а не этим пакетом.
