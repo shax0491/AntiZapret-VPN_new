@@ -800,9 +800,9 @@ rm -rf /tmp/antizapret
 # AZ_BRANCH - ветка форка для проверки изменений до слияния в main
 git clone -b "${AZ_BRANCH:-main}" https://github.com/shax0491/AntiZapret-VPN_new.git /tmp/antizapret
 
-cp /root/antizapret/config/*.txt /tmp/antizapret/setup/root/antizapret/config/ || true
-cp /root/antizapret/custom*.sh /tmp/antizapret/setup/root/antizapret/ || true
-cp /etc/knot-resolver/*.lua /tmp/antizapret/setup/etc/knot-resolver/ || true
+cp /root/antizapret/config/*.txt /tmp/antizapret/setup/root/antizapret/config/ 2>/dev/null || true
+cp /root/antizapret/custom*.sh /tmp/antizapret/setup/root/antizapret/ 2>/dev/null || true
+cp /etc/knot-resolver/*.lua /tmp/antizapret/setup/etc/knot-resolver/ 2>/dev/null || true
 
 shopt -s nullglob
 BACKUP_FILES=(/root/backup*.tar.gz)
@@ -815,15 +815,15 @@ if (( ${#BACKUP_FILES[@]} > 0 )); then
 	rm -rf /root/custom
 fi
 
-tar -xzf /root/backup*.tar.gz || true
+(( ${#BACKUP_FILES[@]} > 0 )) && tar -xzf /root/backup*.tar.gz || true
 rm -f /root/backup*.tar.gz || true
 
 mkdir -p /tmp/antizapret/setup/etc/openvpn/easyrsa3
-cp -r /root/easyrsa3/* /tmp/antizapret/setup/etc/openvpn/easyrsa3/ || true
-cp /root/wireguard/* /tmp/antizapret/setup/etc/wireguard/ || true
-cp /root/config/* /tmp/antizapret/setup/root/antizapret/config/ || true
-cp /root/knot-resolver/* /tmp/antizapret/setup/etc/knot-resolver/ || true
-cp /root/custom/* /tmp/antizapret/setup/root/antizapret/ || true
+cp -r /root/easyrsa3/* /tmp/antizapret/setup/etc/openvpn/easyrsa3/ 2>/dev/null || true
+cp /root/wireguard/* /tmp/antizapret/setup/etc/wireguard/ 2>/dev/null || true
+cp /root/config/* /tmp/antizapret/setup/root/antizapret/config/ 2>/dev/null || true
+cp /root/knot-resolver/* /tmp/antizapret/setup/etc/knot-resolver/ 2>/dev/null || true
+cp /root/custom/* /tmp/antizapret/setup/root/antizapret/ 2>/dev/null || true
 
 rm -rf /root/easyrsa3
 rm -rf /root/wireguard
