@@ -1318,6 +1318,8 @@ cimediacloud.com
 sony.net
 ndmdhs.com
 api.deepinfra.com
+deepai.org
+offstep.com
 
 # Сертификаты
 #letsencrypt.org
