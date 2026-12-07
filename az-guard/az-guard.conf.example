@@ -1,4 +1,4 @@
-# /etc/az-guard.conf (chmod 600, исполняется как shell). Пример: NL2, 10.11.2026.
+# /etc/az-guard.conf (chmod 600, исполняется как shell). Пример.
 HAS_IPV6=1                                   # на ноде есть рабочий глобальный IPv6
 EGRESS_IFACES="proton warp-antizapret"       # порядок = приоритет (metric 100, 200, ...)
 INGRESS_IPS="45.133.119.44"                  # входные IP ноды (egress обязан отличаться)

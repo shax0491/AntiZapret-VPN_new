@@ -713,7 +713,7 @@ WARP_MSS=$(( ${WARP_MTU:-1280} - 40 ))
 iptables -w -t mangle -C FORWARD -i warp+ -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss "$WARP_MSS" 2>/dev/null || iptables -w -t mangle -A FORWARD -i warp+ -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss "$WARP_MSS"
 
 # Ротация apt/unattended-upgrade перезапускает systemd-networkd, он стирает «чужие» ip rule (oif proton lookup 51820 из PostUp wg-quick и др.) -
-# выход через Proton по IPv6 пропадает до перезапуска туннеля (14.11 на DE2/DE4). Не даём networkd трогать чужие правила и маршруты.
+# выход через Proton по IPv6 пропадает до перезапуска туннеля . Не даём networkd трогать чужие правила и маршруты.
 if [[ ! -f /etc/systemd/networkd.conf.d/10-foreign-rules.conf ]]; then
 	mkdir -p /etc/systemd/networkd.conf.d
 	printf '[Network]

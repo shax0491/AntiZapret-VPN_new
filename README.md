@@ -310,8 +310,8 @@ LIST_URL=https://...     # для AUTO_SWITCH: источник списка с�
 ```bash
 mkdir -p /opt/proton-auto/bin && cd /opt/proton-auto
 # protonvpn-wg-confgen: https://github.com/hatemosphere/protonvpn-wg-confgen/releases (сверьте checksums.txt)
-cp <reality_mihomo_netcraze>/server/proton/proton-servers/{fetch.py,login.sh} . && chmod +x fetch.py login.sh
-cp <reality_mihomo_netcraze>/server/proton/proton-servers/proton-auto.{service,timer} /etc/systemd/system/
+cp <каталог-со-скриптами-proton-servers>/{fetch.py,login.sh} . && chmod +x fetch.py login.sh
+cp <каталог-со-скриптами-proton-servers>/proton-auto.{service,timer} /etc/systemd/system/
 ./login.sh        # один раз: логин, пароль и код 2FA Proton; пароль не сохраняется, сессия продлевается сама
 systemctl daemon-reload && systemctl enable --now proton-auto.timer   # список раз в 6 часов
 ```
