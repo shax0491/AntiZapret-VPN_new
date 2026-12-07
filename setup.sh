@@ -491,8 +491,18 @@ until [[ "$CLIENT_ISOLATION" =~ (y|n) ]]; do
 	read -rp $'Enable \001\e[1;32m\002all VPN\001\e[0m\002 client and server isolation? [y/n]: ' -e -i y CLIENT_ISOLATION
 done
 echo
-# Dual-Stack / Egress-Guard / Reverse-Tunnel (az-guard/): по умолчанию выключено; при --update старые установки сами ничего не включают
-echo 'Info: IPv6 Dual-Stack needs working NATIVE IPv6 on this server (checked during install; without it stays off)'
+# Dual-Stack / Egress-Guard / Reverse-Tunnel (az-guard/) - наши доработки: по умолчанию ВЫКЛЮЧЕНЫ и не спрашиваются.
+# Включаются позже из панели (AntiZapret -> «Дополнительные возможности») или командой az-guard-install.sh (см. README).
+# Задать при установке: AZ_DUALSTACK=y AZ_EGRESS_GUARD=y AZ_REVERSE_TUNNEL=y ./setup.sh; спросить, как раньше: AZ_ASK_EXTRAS=y ./setup.sh
+# При --update уже сохранённые ответы остаются как есть.
+if [[ "$AZ_ASK_EXTRAS" != 'y' ]]; then
+	AZ_DUALSTACK="${AZ_DUALSTACK:-n}"; AZ_EGRESS_GUARD="${AZ_EGRESS_GUARD:-n}"; AZ_REVERSE_TUNNEL="${AZ_REVERSE_TUNNEL:-n}"
+	for v in IPV6_PROFILE_OPENVPN IPV6_PROFILE_WG IPV6_PROFILE_AWG2 IPV6_PROFILE_AWG3; do
+		[[ "${!v}" =~ ^(ipv4|dual)$ ]] || printf -v "$v" dual
+	done
+else
+	echo 'Info: IPv6 Dual-Stack needs working NATIVE IPv6 on this server (checked during install; without it stays off)'
+fi
 until [[ "$AZ_DUALSTACK" =~ (y|n) ]]; do
 	read -rp 'Enable IPv6 Dual-Stack (IPv6 routes, ip -6 rules, ip6tables for all VPN layers)? [y/n]: ' -e -i n AZ_DUALSTACK
 done
@@ -1297,6 +1307,7 @@ if [[ "$AZ_UPDATE" == 'y' ]]; then
 	exit 0
 fi
 echo -e '\e[1;32mAntiZapret VPN + full VPN installed successfully!\e[0m'
+[[ "$AZ_ASK_EXTRAS" == 'y' ]] || echo 'Optional extras (IPv6 Dual-Stack, Egress-Guard, Reverse-Tunnel) are not asked during install (off unless set by AZ_* variables); enable later from the admin panel (AntiZapret -> Additional features) or with az-guard/az-guard-install.sh, see README'
 if [[ "$AZ_NO_REBOOT" == 'y' ]]; then
 	echo -e '\e[1;33mReboot the server to finish the installation (AZ_NO_REBOOT=y)\e[0m'
 	exit 0
