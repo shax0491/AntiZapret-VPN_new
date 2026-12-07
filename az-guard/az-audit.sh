@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# READ-ONLY аудит узла (DE1/NL2): IPv6, слои, guard, панель, egress != ingress. Ничего не меняет, секреты не печатает.
+# READ-ONLY аудит узла: IPv6, слои, guard, панель, egress != ingress. Ничего не меняет, секреты не печатает.
 DIR="$(dirname "$(readlink -f "$0")")"
 # shellcheck source=az-common.sh
 . "$DIR/az-common.sh"
@@ -9,11 +9,11 @@ load_conf
 PANEL_PORT="${PANEL_PORT:-}"; PANEL_ALLOWED="${PANEL_ALLOWED_ADDRS:-127.0.0.1 ::1}"
 
 echo "== IPv6 на узле =="
-if ip -6 addr show scope global | grep -q inet6; then ok "есть global IPv6-адрес"; else no "нет global IPv6 (NL2 по заявлению должен иметь)"; fi
+if ip -6 addr show scope global | grep -q inet6; then ok "есть global IPv6-адрес"; else no "нет global IPv6 (ожидается на узле с IPv6)"; fi
 gw6="$(ip -6 route show default | awk '/default/{print $3; exit}')"
 if [ -n "$gw6" ]; then
   st="$(ip -6 neigh show "$gw6" 2>/dev/null | awk '{print $NF}' | head -n1)"
-  case "$st" in REACHABLE|STALE|DELAY|PROBE) ok "NDP gateway $gw6 = $st";; *) no "NDP gateway $gw6 = ${st:-нет записи} (FAILED = хостер не отдаёт v6, как DE2/DE4)";; esac
+  case "$st" in REACHABLE|STALE|DELAY|PROBE) ok "NDP gateway $gw6 = $st";; *) no "NDP gateway $gw6 = ${st:-нет записи} (FAILED = хостер не отдаёт v6)";; esac
 else no "нет default-маршрута IPv6"; fi
 if curl -6 -s -m 6 -o /dev/null https://[2606:4700:4700::1111]/ 2>/dev/null; then ok "curl -6 наружу работает"; else no "curl -6 наружу НЕ работает"; fi
 
