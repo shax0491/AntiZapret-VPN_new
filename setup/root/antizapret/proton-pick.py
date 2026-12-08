@@ -591,7 +591,7 @@ def rtt_ms(iface: str | None, n: int = 5) -> float | None:
 def check_slow(iface: str, cur: dict, servers: list[dict], cfg: dict[str, str], ist: dict) -> str:
     """Отклик туннеля против прямого выхода и загрузка сервера; копит число медленных проверок подряд."""
     tun, direct = rtt_ms(iface), rtt_ms(None)
-    srv, _ = find_server(servers, cur["pub"])
+    srv, _ = find_server(servers, cur["pub"], cur.get("ip"))
     load = int(srv.get("load") or 0) if srv else 0
     ist["lat"] = {"tun": round(tun) if tun else None, "direct": round(direct) if direct else None,
                   "load": load, "t": time.strftime("%F %T")}
@@ -611,7 +611,7 @@ def move(iface: str, cur: dict, servers: list[dict], cfg: dict[str, str], st: di
     """Туннель долго медленный: новый ключ под лучший по пингу и загрузке сервер той же страны.
     Ключ выпускается под сервер (confgen --server), поэтому не «чужой»; одно новое подключение
     вместо прежнего - лимит аккаунта не растёт. Не стало быстрее - прежний ключ и сервер."""
-    cur_srv, _ = find_server(servers, cur["pub"])
+    cur_srv, _ = find_server(servers, cur["pub"], cur.get("ip"))
     if not cur_srv:
         return f"{why}; текущего сервера нет в списке Proton - не меняю"
     ranked = [c for c in candidates(servers, cfg, st, own_country(st) or cur_srv["country"])
@@ -668,7 +668,7 @@ def repick(iface: str, servers: list[dict], cfg: dict[str, str], st: dict) -> st
     cur = peer(iface)
     if not cur or not healthy(iface):
         return "туннель не работает - подбор не начинаю"
-    cur_srv, _ = find_server(servers, cur["pub"])
+    cur_srv, _ = find_server(servers, cur["pub"], cur.get("ip"))
     if not cur_srv:
         return "текущего сервера нет в списке Proton"
     old_priv = run(["wg", "show", iface, "private-key"]).stdout.strip()
@@ -717,7 +717,7 @@ def rekey_other_server(iface: str, cur: dict, cfg: dict[str, str], ist: dict, se
     """Сервер Proton, под который выпущен ключ, выведен из строя или пропал (not found or offline):
     ключ под лучший по пингу и загрузке сервер той же страны (до 3 попыток). Подключение одно вместо
     прежнего мёртвого - лимит аккаунта не растёт. Не заработало - возвращаем прежний ключ."""
-    srv, _ = find_server(servers, cur["pub"])
+    srv, _ = find_server(servers, cur["pub"], cur.get("ip"))
     country = own_country(st) or (srv["country"] if srv else (ist.get("server") or "")[:2])
     if not re.fullmatch(r"[A-Z]{2}", country or ""):
         country = own_country(st)
@@ -762,7 +762,7 @@ def try_alternates(iface: str, cur: dict, servers: list[dict], cfg: dict[str, st
     """Шаг 1 при мёртвом туннеле: ТЕКУЩИЙ ключ на других серверах той же страны, из разных подсетей
     (меняются только Endpoint и PublicKey сервера), проверка рукопожатием и https через интерфейс.
     Ключ не выпускается, лимит перевыпуска не тратится. Ничего не подошло - пир возвращён прежний."""
-    srv, _ = find_server(servers, cur["pub"])
+    srv, _ = find_server(servers, cur["pub"], cur.get("ip"))
     country = own_country(st) or (srv["country"] if srv else "")
     seen, names = {cur["ip"].rsplit(".", 2)[0]}, []
     for _, rtt, s, ep in candidates(servers, cfg, st, country, set(ist.get("dead", {}))):
@@ -855,7 +855,7 @@ def native_mode(iface: str, cur: dict, ok: bool, reason: str, ist: dict, now: fl
         return f"ВНИМАНИЕ: {reason}; нужен ключ Proton под другой сервер (AUTO_SWITCH=n)"
     ist.pop("geo_alert", None)
     if servers and cfg.get("REKEY_URL") and cfg.get("REKEY_TOKEN") and want_v6(cfg):
-        srv6, _ = find_server(servers, cur["pub"])
+        srv6, _ = find_server(servers, cur["pub"], cur.get("ip"))
         if srv6 and "IPv6" not in srv6.get("features", []) and (force or now - ist.get("v6_move_t", 0) > MOVE_EVERY):
             res6 = move(iface, cur, servers, cfg, st if st is not None else {}, ist, "у сервера нет IPv6", True)
             # удалось - следующая проверка не раньше MOVE_EVERY; не вышло (429 «другой узел менял», нет IPv6-сервера) - повтор через 20 минут
@@ -875,12 +875,15 @@ def native_mode(iface: str, cur: dict, ok: bool, reason: str, ist: dict, now: fl
     return "ok"
 
 
-def find_server(servers: list[dict], pub: str) -> tuple[dict | None, dict | None]:
-    for s in servers:
-        for ep in s.get("endpoints", []):
-            if ep.get("public_key") == pub:
-                return s, ep
-    return None, None
+def find_server(servers: list[dict], pub: str, ip: str | None = None) -> tuple[dict | None, dict | None]:
+    """Ключ Proton общий у всех логических серверов одной машины (и у SecureCore с чужим входом, без IPv6):
+    берём сервер с тем же входным IP, IPv6-серверы первыми. Иначе порядок списка случайно давал «нет IPv6»
+    и лишнюю смену сервера (а с ней смену выходного IP - обрыв потоков YouTube)."""
+    found = [(s, ep) for s in servers for ep in s.get("endpoints", []) if ep.get("public_key") == pub]
+    if ip:
+        found = [f for f in found if f[1].get("entry_ip") == ip] or found
+    found.sort(key=lambda f: "ipv6" not in {x.lower() for x in f[0].get("features", [])})
+    return found[0] if found else (None, None)
 
 
 def handle(iface: str, servers: list[dict], cfg: dict[str, str], st: dict, force: bool, dry: bool) -> str:
@@ -925,7 +928,7 @@ def handle(iface: str, servers: list[dict], cfg: dict[str, str], st: dict, force
     if reason and not force and now - ist.get("fail_t", 0) < FAIL_BACKOFF:
         return f"{reason}; следующая попытка подбора после {time.strftime('%H:%M', time.localtime(ist['fail_t'] + FAIL_BACKOFF))}"
     ist["opt_t"] = now
-    cur_srv, _ = find_server(servers, cur["pub"])
+    cur_srv, _ = find_server(servers, cur["pub"], cur.get("ip"))
     cur_rtt = ping(cur["ip"])
     cur_score = (cur_rtt + 0.2 * int(cur_srv.get("load", 50))) if (cur_rtt is not None and cur_srv) else None
     if reason and not dry:
