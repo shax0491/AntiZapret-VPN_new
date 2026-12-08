@@ -1312,7 +1312,7 @@ zerkalo.ink
 #scryfall.com
 cards.scryfall.io
 bytesroute.com
-yahoo.com
+#yahoo.com
 cra.cz
 cimediacloud.com
 sony.net
@@ -1320,6 +1320,10 @@ ndmdhs.com
 api.deepinfra.com
 deepai.org
 offstep.com
+qualtrics.com
+ypncdn.com
+hellotalk8.com
+agora.io
 
 # Сертификаты
 #letsencrypt.org
