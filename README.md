@@ -120,6 +120,8 @@ iptables -t nat -S PREROUTING | grep 10.9.
 bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/shax0491/AntiZapret-VPN_new/main/setup.sh)
 ```
 
+**Про вопросы про Cloudflare WARP / Proton.** Для AntiZapret и полного VPN по умолчанию предлагается вариант `2) All`: тогда установщик попросит вставить конфиг Proton VPN WireGuard (для AntiZapret и для полного VPN нужны два разных ключа; пропустить вопрос нельзя, он повторяется, пока конфиг не станет корректным). Если Proton не нужен, на вопросах `WARP choice [1-4]` (AntiZapret) и `WARP choice [1-2]` (полный VPN) введите `1` (None), остальные вопросы можно принимать по умолчанию клавишей Enter. Установка заканчивается перезагрузкой сервера (новое ядро с модулем AmneziaWG); после неё создайте клиента: `/root/antizapret/client.sh 1 ИМЯ СРОК_ДНЕЙ`.
+
 **Обновить без вопросов и без перезагрузки** (настройки, ключи, клиенты и параметры обфускации AmneziaWG сохраняются):
 
 ```bash
@@ -415,7 +417,7 @@ Hysteria2 ставится на узел **дополнительно** (VLESS, 
 bash <(curl -sSL https://raw.githubusercontent.com/shax0491/AntiZapret-VPN_new/main/setup.sh)
 ```
 
-Новые вопросы (после «client and server isolation»):
+Эти вопросы задаются только если запустить установку с `AZ_ASK_EXTRAS=y` (по умолчанию `setup.sh` их не спрашивает и ставит значения «выключено»):
 
 | Вопрос | Что отвечать |
 |---|---|
