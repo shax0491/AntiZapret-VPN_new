@@ -429,6 +429,14 @@ ipv6_tunnel_up() {
 	ip -6 rule add from "$net" lookup "$tbl" priority "$prio"
 	ip -6 rule add oif "$ifc" lookup "$tbl" priority $((prio + 1))
 	ipv6_egress_ok "$ifc" && return 0
+	# Proton выдаёт клиенту IPv6 двух видов: 2a07:b944::2:2 (старые серверы) и fd54:20a4:d33b:b10c:0:2:0:2 (новые); ответ идёт на
+	# выданный адрес, на чужой он молча теряется (туннель есть, IPv4 работает, IPv6 нет) - перебираем оба
+	for a in 2a07:b944::2:2 fd54:20a4:d33b:b10c:0:2:0:2; do
+		ip -6 addr show dev "$ifc" scope global 2>/dev/null | grep -q "${a}/128" && continue
+		ip -6 addr flush dev "$ifc" scope global 2>/dev/null || true
+		ip -6 addr add "$a/128" dev "$ifc" 2>/dev/null || continue
+		ipv6_egress_ok "$ifc" && return 0
+	done
 	ip -6 rule del from "$net" lookup "$tbl" priority "$prio" 2>/dev/null
 	ip -6 rule del oif "$ifc" lookup "$tbl" priority $((prio + 1)) 2>/dev/null
 	ip -6 route flush table "$tbl" 2>/dev/null

@@ -400,16 +400,33 @@ def want_v6(cfg: dict[str, str]) -> bool:
     return read_kv("/root/antizapret/setup").get("ENABLE_IPV6", "").strip().lower() == "y"
 
 
+# Proton выдаёт клиенту IPv6 двух видов: старые серверы - 2a07:b944::2:2, новые - fd54:20a4:d33b:b10c:0:2:0:2; ответ идёт на выданный
+# адрес, на чужой он теряется (IPv4 работает, IPv6 нет)
+V6_CLIENT_ADDRS = ("2a07:b944::2:2", "fd54:20a4:d33b:b10c:0:2:0:2")
+
+
 def v6_ok(iface: str) -> bool:
     # у части интерфейсов (warp-*) нет маршрута ::/0 в main: на время проверки ставим /128 на пробный адрес через сам интерфейс
     tgt = "2001:4860:4860::8888"
     run(["ip", "-6", "route", "replace", tgt + "/128", "dev", iface], 5)
     try:
-        for _ in range(6):   # IPv6 у нового ключа может заработать на 10-20 с позже IPv4
-            if run(["ping", "-6", "-c", "2", "-W", "3", "-I", iface, tgt], 15).returncode == 0:
+        def ping_ok(n: int) -> bool:
+            for _ in range(n):   # IPv6 у нового ключа может заработать на 10-20 с позже IPv4
+                if run(["ping", "-6", "-c", "2", "-W", "3", "-I", iface, tgt], 15).returncode == 0:
+                    return True
+                time.sleep(4)
+            return False
+        if ping_ok(2):
+            return True
+        have = run(["ip", "-6", "addr", "show", "dev", iface, "scope", "global"], 5).stdout
+        for a in V6_CLIENT_ADDRS:
+            if a + "/128" in have:
+                continue
+            run(["ip", "-6", "addr", "flush", "dev", iface, "scope", "global"], 5)
+            run(["ip", "-6", "addr", "add", a + "/128", "dev", iface], 5)
+            if ping_ok(2):
                 return True
-            time.sleep(4)
-        return False
+        return ping_ok(2)
     finally:
         run(["ip", "-6", "route", "del", tgt + "/128", "dev", iface], 5)
 
