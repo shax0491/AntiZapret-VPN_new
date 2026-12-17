@@ -18,7 +18,7 @@ export LC_ALL=C
 
 NAME=amneziawg
 VERSION=1.0.0-az
-COMMIT=4569c4c67f3a57414969260cafbbd04694fbaae0
+COMMIT=63ed35de3d3f135b17e8eae0b84949e7700303be
 REPO=https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git
 SRC=/usr/src/$NAME-$VERSION
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -54,7 +54,7 @@ build() {
 }
 
 source_id() {
-	echo "$COMMIT $(sha256sum "$PATCH" | cut -c1-16)"
+	echo "$COMMIT $([[ -f "$PATCH" ]] && sha256sum "$PATCH" | cut -c1-16)"
 }
 
 install_source() {
@@ -79,7 +79,8 @@ install_source() {
 		rm -rf "$TMP"
 		return 1
 	fi
-	if ! git -C "$TMP/src" apply "$PATCH" >> "$LOG" 2>&1; then
+	# патч совместимости нужен только если лежит рядом (апстрим с 63ed35de сам различает бэкпорты Ubuntu)
+	if [[ -f "$PATCH" ]] && ! git -C "$TMP/src" apply "$PATCH" >> "$LOG" 2>&1; then
 		log "не удалось применить $PATCH"
 		rm -rf "$TMP"
 		return 1
