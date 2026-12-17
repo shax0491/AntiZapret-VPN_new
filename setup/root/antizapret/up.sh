@@ -459,11 +459,14 @@ else
 			for c in warp-antizapret $fallback_if; do
 				ipv6_tunnel_up "$c" 13337 fd29::/16 10006 && { IPV6_OUT_INTERFACE="$c"; break; }
 			done
-			for c in warp-vpn $fallback_if; do
-				ipv6_tunnel_up "$c" 13338 fd28::/16 10008 && { IPV6_OUT_INTERFACE_FULL="$c"; break; }
-			done
-			# полный VPN без Proton (VPN_WARP!=2, warp-vpn нет): его IPv6 идёт нативно через основной интерфейс, а не отключает v6 целиком
-			if [[ -z "$IPV6_OUT_INTERFACE_FULL" ]] && ! ip link show warp-vpn &>/dev/null && ipv6_egress_ok "$DEFAULT_INTERFACE"; then
+			# через Proton идёт только полный VPN с VPN_WARP=2 (туннель warp-vpn); без него IPv6 полного VPN - нативно
+			if [[ "$VPN_WARP" == '2' ]]; then
+				for c in warp-vpn $fallback_if; do
+					ipv6_tunnel_up "$c" 13338 fd28::/16 10008 && { IPV6_OUT_INTERFACE_FULL="$c"; break; }
+				done
+			fi
+			# полный VPN без Proton (VPN_WARP!=2): его IPv6 идёт нативно через основной интерфейс, а не отключает v6 целиком
+			if [[ -z "$IPV6_OUT_INTERFACE_FULL" && "$VPN_WARP" != '2' ]] && ipv6_egress_ok "$DEFAULT_INTERFACE"; then
 				IPV6_OUT_INTERFACE_FULL="$DEFAULT_INTERFACE"
 			fi
 			# ANTIZAPRET_WARP=3/4: IPv6 по спискам. Домены include-warp (fake-адреса в наборе warp6 помечаются 0x2 в хуке ниже)
