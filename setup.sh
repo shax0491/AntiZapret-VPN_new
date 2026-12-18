@@ -36,7 +36,7 @@ cd /root
 # AZ_NO_REBOOT=y - не перезагружаться в конце (ядро с модулем AmneziaWG вступит в силу после ручной перезагрузки)
 [[ "$1" == '--auto' ]] && AZ_AUTO=y
 AZ_DEFAULTS=(OPENVPN_UDP_ENABLE=y OPENVPN_TCP_ENABLE=n WIREGUARD_ENABLE=y AWG2_MASQUERADE=2
-	OPENVPN_PATCH=2 OPENVPN_DCO=y ANTIZAPRET_WARP=2 VPN_WARP=2 DNS_WARP=1 WARP_MTU=1280 WARP_PROTECTION=y
+	OPENVPN_PATCH=2 OPENVPN_DCO=y ANTIZAPRET_WARP=2 VPN_WARP=1 DNS_WARP=1 WARP_MTU=1280 WARP_PROTECTION=y
 	ANTIZAPRET_DNS=1 VPN_DNS=1 ANTIZAPRET_ADBLOCK=y VPN_ADBLOCK=n ALTERNATIVE_CLIENT_IP=n
 	ALTERNATIVE_FAKE_IP=y OPENVPN_BACKUP_UDP=y OPENVPN_BACKUP_TCP=n WIREGUARD_BACKUP=y
 	OPENVPN_DUPLICATE=y OPENVPN_LOG=n SSH_PROTECTION=y ATTACK_PROTECTION=y SCAN_PROTECTION=y
@@ -225,10 +225,10 @@ until [[ "$ANTIZAPRET_WARP" =~ ^[1-4]$ ]]; do
 done
 echo
 echo -e 'Choose Cloudflare WARP for \e[1;32mfull VPN\e[0m (vpn-*) outbound traffic:'
-echo '    1) None  - Do not use'
+echo '    1) None  - Do not use (recommended: native exit and native IPv6; Proton tunnels are limited per account)'
 echo '    2) All   - Route all traffic (domains and IPs)'
 until [[ "$VPN_WARP" =~ ^[1-2]$ ]]; do
-	read -rp 'WARP choice [1-2]: ' -e -i 2 VPN_WARP
+	read -rp 'WARP choice [1-2]: ' -e -i 1 VPN_WARP
 done
 echo
 
