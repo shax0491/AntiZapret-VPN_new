@@ -1330,6 +1330,9 @@ avidemux.org
 auth0.com
 starwars.com
 voltron.com
+promptcollections.com
+streamani.top
+lovable.app
 
 # Сертификаты
 #letsencrypt.org
