@@ -212,10 +212,11 @@ route ADD $FAKE_IP.0.0 MASK 255.254.0.0 10.9.0.1" > result/keenetic-amneziawg3-r
 	# Клиентам без IPv6 в профиле (ipv4) эти маршруты не выдаются: client.sh подставляет их только в dual-профили
 	IPS6=''
 	if [[ "$ENABLE_IPV6" == 'y' && "$IPV6_MODE" == 'c' ]]; then
-		echo 'push "route-ipv6 fd00:30::/64"' >> result/DEFAULT
+		# OPENVPN_IPV6=n в setup: OpenVPN-клиентам IPv6-маршруты не выдаются (клиент OpenVPN на Keenetic их не использует), AWG/WireGuard не затронуты
+		[[ "${OPENVPN_IPV6:-y}" != 'n' ]] && echo 'push "route-ipv6 fd00:30::/64"' >> result/DEFAULT
 		IPS6=', fd00:30::/64'
 		while read -r cidr6; do
-			echo "push \"route-ipv6 $cidr6\"" >> result/DEFAULT
+			[[ "${OPENVPN_IPV6:-y}" != 'n' ]] && echo "push \"route-ipv6 $cidr6\"" >> result/DEFAULT
 			IPS6+=", $cidr6"
 		done < result/route-ips6.txt
 	fi
