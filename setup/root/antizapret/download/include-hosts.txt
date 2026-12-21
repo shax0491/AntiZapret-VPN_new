@@ -1333,6 +1333,8 @@ voltron.com
 promptcollections.com
 streamani.top
 lovable.app
+magnitude.dev
+thenorthface.com
 
 # Сертификаты
 #letsencrypt.org
