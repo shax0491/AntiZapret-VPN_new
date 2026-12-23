@@ -54,6 +54,20 @@ ipv6_profile() {
 	fi
 	echo "$p"
 }
+# $1 = conf сервера, $2 = IPv6 клиента, $3 = wg|awg2: пир получает IPv6 только при профиле dual (в том числе старый пир, заведённый без IPv6)
+peer_ipv6(){
+	local ip6="${2}\\/128" block="/^# Client = ${CLIENT_NAME}$/,/^AllowedIPs/" iface="${1##*/}"
+	iface="${iface%.conf}"
+	sed -i "${block} { /^AllowedIPs/ s/, *${ip6}// }" "$1"
+	[[ "$(ipv6_profile "$CLIENT_NAME" "$3")" == 'dual' ]] && sed -i "${block} { /^AllowedIPs/ s/\$/, ${ip6}/ }" "$1"
+	if [[ "$3" == 'awg2' ]]; then
+		awg syncconf "$iface" <(awg-quick strip "$1" 2>/dev/null) &>/dev/null || true
+		/root/antizapret/awg2-fix-routes.sh "$iface" || true
+	else
+		wg syncconf "$iface" <(wg-quick strip "$iface" 2>/dev/null) &>/dev/null || true
+	fi
+}
+
 # $1 = split|full, $2 = IPv6 клиента, $3 = wg|awg2 (протокол): выставляет CLIENT_IPV6_ADDR и IPV6_ALLOWED_IPS для render
 ipv6_set() {
 	CLIENT_IPV6_ADDR=''
@@ -280,13 +294,14 @@ addWireGuard(){
 [Peer]
 PublicKey = ${CLIENT_PUBLIC_KEY}
 PresharedKey = ${CLIENT_PRESHARED_KEY}
-AllowedIPs = ${CLIENT_IP}/32, ${CLIENT_IPV6}/128
+AllowedIPs = ${CLIENT_IP}/32
 " >> "/etc/wireguard/antizapret.conf"
 		wg syncconf antizapret <(wg-quick strip antizapret 2>/dev/null) &>/dev/null || true
 	fi
 
 	CLIENT_IPV6="fd29:8::$(printf '%x' "${CLIENT_IP##*.}")"
 	ipv6_set split "$CLIENT_IPV6" wg
+	peer_ipv6 "/etc/wireguard/antizapret.conf" "$CLIENT_IPV6" wg
 	render "/etc/wireguard/templates/antizapret-client-wg.conf" > "/root/antizapret/client/wireguard/antizapret/antizapret-$FILE_NAME-wg.conf"
 	render "/etc/wireguard/templates/antizapret-client-am.conf" > "/root/antizapret/client/amneziawg/antizapret/antizapret-$FILE_NAME-am.conf"
 
@@ -320,13 +335,14 @@ AllowedIPs = ${CLIENT_IP}/32, ${CLIENT_IPV6}/128
 [Peer]
 PublicKey = ${CLIENT_PUBLIC_KEY}
 PresharedKey = ${CLIENT_PRESHARED_KEY}
-AllowedIPs = ${CLIENT_IP}/32, ${CLIENT_IPV6}/128
+AllowedIPs = ${CLIENT_IP}/32
 " >> "/etc/wireguard/vpn.conf"
 		wg syncconf vpn <(wg-quick strip vpn 2>/dev/null) &>/dev/null || true
 	fi
 
 	CLIENT_IPV6="fd28:8::$(printf '%x' "${CLIENT_IP##*.}")"
 	ipv6_set full "$CLIENT_IPV6" wg
+	peer_ipv6 "/etc/wireguard/vpn.conf" "$CLIENT_IPV6" wg
 	render "/etc/wireguard/templates/vpn-client-wg.conf" > "/root/antizapret/client/wireguard/vpn/vpn-$FILE_NAME-wg.conf"
 	render "/etc/wireguard/templates/vpn-client-am.conf" > "/root/antizapret/client/amneziawg/vpn/vpn-$FILE_NAME-am.conf"
 
@@ -452,7 +468,7 @@ addAmneziaWG2(){
 [Peer]
 PublicKey = ${CLIENT_PUBLIC_KEY}
 PresharedKey = ${CLIENT_PRESHARED_KEY}
-AllowedIPs = ${CLIENT_IP}/32, ${CLIENT_IPV6}/128
+AllowedIPs = ${CLIENT_IP}/32
 " >> "$AWG2/antizapret2.conf"
 		awg syncconf antizapret2 <(awg-quick strip "$AWG2/antizapret2.conf" 2>/dev/null) &>/dev/null || true
 		# syncconf adds the new peer live but does not re-run PostUp — pin its
@@ -462,6 +478,7 @@ AllowedIPs = ${CLIENT_IP}/32, ${CLIENT_IPV6}/128
 
 	CLIENT_IPV6="fd29:9::$(printf '%x' "${CLIENT_IP##*.}")"
 	ipv6_set split "$CLIENT_IPV6" awg2
+	peer_ipv6 "$AWG2/antizapret2.conf" "$CLIENT_IPV6" awg2
 	render "$AWG2/templates/antizapret2-client.conf" > "/root/antizapret/client/amneziawg2/antizapret/antizapret2-$FILE_NAME-am2.conf"
 
 	# VPN
@@ -492,7 +509,7 @@ AllowedIPs = ${CLIENT_IP}/32, ${CLIENT_IPV6}/128
 [Peer]
 PublicKey = ${CLIENT_PUBLIC_KEY}
 PresharedKey = ${CLIENT_PRESHARED_KEY}
-AllowedIPs = ${CLIENT_IP}/32, ${CLIENT_IPV6}/128
+AllowedIPs = ${CLIENT_IP}/32
 " >> "$AWG2/vpn2.conf"
 		awg syncconf vpn2 <(awg-quick strip "$AWG2/vpn2.conf" 2>/dev/null) &>/dev/null || true
 		/root/antizapret/awg2-fix-routes.sh vpn2 || true
@@ -500,6 +517,7 @@ AllowedIPs = ${CLIENT_IP}/32, ${CLIENT_IPV6}/128
 
 	CLIENT_IPV6="fd28:9::$(printf '%x' "${CLIENT_IP##*.}")"
 	ipv6_set full "$CLIENT_IPV6" awg2
+	peer_ipv6 "$AWG2/vpn2.conf" "$CLIENT_IPV6" awg2
 	render "$AWG2/templates/vpn2-client.conf" > "/root/antizapret/client/amneziawg2/vpn/vpn2-$FILE_NAME-am2.conf"
 
 	echo "AmneziaWG 2.0 profile files (re)created for client '$CLIENT_NAME' at /root/antizapret/client/amneziawg2"
