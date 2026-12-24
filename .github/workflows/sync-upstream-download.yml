@@ -18,7 +18,7 @@ jobs:
         run: |
           set -e
           curl -fsSL "https://api.github.com/repos/GubernievS/AntiZapret-VPN/contents/setup/root/antizapret/download" \
-            | grep '"name"' | sed -E 's/.*"name": "(.*)",?/\1/' > /tmp/upstream-files.txt
+            | grep '"name"' | sed -E 's/.*"name": "(.*)",?/\1/' | grep -vx 'fastly-ips.txt' > /tmp/upstream-files.txt
           cat /tmp/upstream-files.txt
 
       - name: Download every upstream file (only the download/ data mirror, never scripts)
