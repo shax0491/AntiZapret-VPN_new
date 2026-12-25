@@ -563,6 +563,16 @@ if [[ "$IPV6_MODE" != 'a' ]]; then
 			-e 's|\${SERVER_HOST}:|${SERVER_ENDPOINT}:|' \
 			-e '/^AllowedIPs = /{/IPV6_ALLOWED_IPS/!s|$|${IPV6_ALLOWED_IPS}|}' "$tpl"
 	done
+elif [[ "$ENABLE_IPV6" != 'y' ]]; then
+	# Dual-Stack выключен: убираем то, что добавила ветка выше (адреса в conf и на живых интерфейсах) и таблицу Fake-IPv6.
+	# При включении всё создаётся заново
+	for spec in 'wireguard|antizapret|fd29:8::1/64' 'wireguard|vpn|fd28:8::1/64' 'amneziawg|antizapret2|fd29:9::1/64' 'amneziawg|vpn2|fd28:9::1/64'; do
+		IFS='|' read -r wdir wif waddr6 <<< "$spec"
+		wconf="/etc/$wdir/$wif.conf"
+		[[ -f "$wconf" ]] && sed -i "/^Address = /s|, *$waddr6||" "$wconf"
+		ip -6 addr del "$waddr6" dev "$wif" 2>/dev/null || true
+	done
+	nft delete table ip6 antizapret 2>/dev/null || true
 fi
 
 # filter
