@@ -17,7 +17,7 @@ jobs:
         id: list
         run: |
           set -e
-          curl -fsSL "https://api.github.com/repos/GubernievS/AntiZapret-VPN/contents/setup/root/antizapret/download" \
+          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 60 "https://api.github.com/repos/GubernievS/AntiZapret-VPN/contents/setup/root/antizapret/download" \
             | grep '"name"' | sed -E 's/.*"name": "(.*)",?/\1/' | grep -vxE 'fastly-ips6?\.txt' > /tmp/upstream-files.txt
           cat /tmp/upstream-files.txt
 
@@ -26,7 +26,7 @@ jobs:
           set -e
           cd setup/root/antizapret/download
           while IFS= read -r f; do
-            curl -fsSL "https://raw.githubusercontent.com/GubernievS/AntiZapret-VPN/main/setup/root/antizapret/download/$f" -o "$f.new"
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 60 "https://raw.githubusercontent.com/GubernievS/AntiZapret-VPN/main/setup/root/antizapret/download/$f" -o "$f.new"
           done < /tmp/upstream-files.txt
           while IFS= read -r f; do
             mv -f "$f.new" "$f"
