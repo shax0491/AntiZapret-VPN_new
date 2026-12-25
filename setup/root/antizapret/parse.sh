@@ -208,13 +208,11 @@ route ADD $FAKE_IP.0.0 MASK 255.254.0.0 10.9.0.1" > result/keenetic-amneziawg3-r
 		echo "/ip route add dst-address=$cidr gateway=10.9.0.1 distance=1 comment=\"antizapret-amneziawg3\"" >> result/mikrotik-amneziawg3-routes.txt
 	done < result/route-ips.txt
 
-	# Split-слои в режиме c: маршрут на Fake-IPv6 (fd00:30::/64) и IPv6-подсети из списков.
+	# Split-слои в режиме c: IPv6-подсети из списков.
 	# Клиентам без IPv6 в профиле (ipv4) эти маршруты не выдаются: client.sh подставляет их только в dual-профили
 	IPS6=''
 	if [[ "$ENABLE_IPV6" == 'y' && "$IPV6_MODE" == 'c' ]]; then
 		# OPENVPN_IPV6=n в setup: OpenVPN-клиентам IPv6-маршруты не выдаются (клиент OpenVPN на Keenetic их не использует), AWG/WireGuard не затронуты
-		[[ "${OPENVPN_IPV6:-y}" != 'n' ]] && echo 'push "route-ipv6 fd00:30::/64"' >> result/DEFAULT
-		IPS6=', fd00:30::/64'
 		while read -r cidr6; do
 			[[ "${OPENVPN_IPV6:-y}" != 'n' ]] && echo "push \"route-ipv6 $cidr6\"" >> result/DEFAULT
 			IPS6+=", $cidr6"
@@ -222,15 +220,14 @@ route ADD $FAKE_IP.0.0 MASK 255.254.0.0 10.9.0.1" > result/keenetic-amneziawg3-r
 	fi
 	echo -n "$IPS6" > result/ips6
 
-	# Готовые IPv6-маршруты для роутеров (Keenetic CLI / MikroTik): Fake-IPv6 fd00:30::/64 + подсети из include-ips6 минус exclude-ips6,
+	# Готовые IPv6-маршруты для роутеров (Keenetic CLI / MikroTik): подсети из include-ips6 минус exclude-ips6,
 	# шлюз слоя: WireGuard/AmneziaWG 1.5 - fd29:8::1, AmneziaWG 2 - fd29:9::1, AmneziaWG 3 - fd29:7::1 (работают при IPV6_MODE=c и профиле dual)
 	for layer in 'wireguard fd29:8::1' 'amneziawg2 fd29:9::1' 'amneziawg3 fd29:7::1'; do
 		read -r lname lgw <<< "$layer"
 		# CLI Keenetic (веб-консоль http://192.168.1.1/a): флаг auto + сохранение конфигурации в конце
-		{ echo "ipv6 route fd00:30::/64 $lgw auto"; sed "s|.*|ipv6 route & $lgw auto|" result/route-ips6.txt; echo "system configuration save"; } > "result/keenetic-$lname-routes6.txt"
+		{ sed "s|.*|ipv6 route & $lgw auto|" result/route-ips6.txt; echo "system configuration save"; } > "result/keenetic-$lname-routes6.txt"
 	done
-	{ echo "/ipv6 route add dst-address=fd00:30::/64 gateway=fd29:8::1 distance=1 comment=\"antizapret-wireguard-ipv6\""
-	  sed 's|.*|/ipv6 route add dst-address=& gateway=fd29:8::1 distance=1 comment="antizapret-wireguard-ipv6"|' result/route-ips6.txt; } > result/mikrotik-wireguard-routes6.txt
+	sed 's|.*|/ipv6 route add dst-address=& gateway=fd29:8::1 distance=1 comment="antizapret-wireguard-ipv6"|' result/route-ips6.txt > result/mikrotik-wireguard-routes6.txt
 
 	mkdir -p /etc/openvpn/server/ccd
 	if [[ -f result/DEFAULT ]] && ! diff -q result/DEFAULT /etc/openvpn/server/ccd/DEFAULT; then
