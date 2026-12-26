@@ -127,7 +127,7 @@ Endpoint = $ANTIZAPRET_WARP_ENDPOINT" > $ANTIZAPRET_WARP_PATH
 		if [[ -z "$ANTIZAPRET_WARP_PRIVATE_KEY" || -z "$ANTIZAPRET_WARP_PUBLIC_KEY" || -z "$ANTIZAPRET_WARP_ENDPOINT" || -z "$ANTIZAPRET_WARP_ADDRESS" ]]; then
 			ANTIZAPRET_WARP_PRIVATE_KEY=$(wg genkey)
 			KEY=$(echo "$ANTIZAPRET_WARP_PRIVATE_KEY" | wg pubkey)
-			REG=$(curl -sSfL --connect-timeout 10 -X POST "https://api.cloudflareclient.com/v0a5641/reg" \
+			REG=$(curl -sSfL --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 3 -X POST "https://api.cloudflareclient.com/v0a5641/reg" \
 				-H 'Content-Type: application/json' \
 				-d "{\"key\": \"$KEY\"}")
 
@@ -234,7 +234,7 @@ Endpoint = $VPN_WARP_ENDPOINT" > $VPN_WARP_PATH
 		if [[ -z "$VPN_WARP_PRIVATE_KEY" || -z "$VPN_WARP_PUBLIC_KEY" || -z "$VPN_WARP_ENDPOINT" || -z "$VPN_WARP_ADDRESS" ]]; then
 			VPN_WARP_PRIVATE_KEY=$(wg genkey)
 			KEY=$(echo "$VPN_WARP_PRIVATE_KEY" | wg pubkey)
-			REG=$(curl -sSfL --connect-timeout 10 -X POST "https://api.cloudflareclient.com/v0a5641/reg" \
+			REG=$(curl -sSfL --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 3 -X POST "https://api.cloudflareclient.com/v0a5641/reg" \
 				-H 'Content-Type: application/json' \
 				-d "{\"key\": \"$KEY\"}")
 
@@ -335,7 +335,7 @@ if [[ "$DNS_WARP" == '2' ]]; then
 	if [[ -z "$DNS_WARP_PRIVATE_KEY" || -z "$DNS_WARP_PUBLIC_KEY" || -z "$DNS_WARP_ENDPOINT" || -z "$DNS_WARP_ADDRESS" ]]; then
 		DNS_WARP_PRIVATE_KEY=$(wg genkey)
 		KEY=$(echo "$DNS_WARP_PRIVATE_KEY" | wg pubkey)
-		REG=$(curl -sSfL --connect-timeout 10 -X POST "https://api.cloudflareclient.com/v0a5641/reg" \
+		REG=$(curl -sSfL --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 3 -X POST "https://api.cloudflareclient.com/v0a5641/reg" \
 			-H 'Content-Type: application/json' \
 			-d "{\"key\": \"$KEY\"}")
 
