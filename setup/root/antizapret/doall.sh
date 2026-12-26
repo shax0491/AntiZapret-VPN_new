@@ -17,8 +17,10 @@ fi
 # Таймер подбора Proton нужен только при наличии туннеля warp-*, иначе выключаем
 if [[ -f proton-pick.py ]] && compgen -G '/etc/wireguard/warp-*.conf' >/dev/null; then
 	python3 proton-pick.py --install >/dev/null || true
+	# Сторож с сообщениями в Telegram - только если задан управляющий сервер
+	if grep -q '^REKEY_URL=.' /etc/proton-pick.conf 2>/dev/null; then systemctl enable --now proton-watch.timer &>/dev/null || true; fi
 else
-	systemctl disable --now proton-pick.timer &>/dev/null || true
+	systemctl disable --now proton-pick.timer proton-watch.timer &>/dev/null || true
 fi
 ./custom-doall.sh "$@" || true
 
