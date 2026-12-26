@@ -141,9 +141,7 @@ function download {
 	local link="$2"
 	local critical="${3:-n}"
 	local mirror="${4:-}"
-	local attempts=3
 	local ok=0
-	local i
 
 	# Для файлов из своего форка зеркало на jsDelivr подставляется автоматически,
 	# если не задано явно четвёртым аргументом
@@ -153,18 +151,15 @@ function download {
 
 	log "Downloading: $path <- $link"
 
-	for ((i = 1; i <= attempts; i++)); do
-		if curl -fsSL --connect-timeout 15 --max-time 300 --retry 2 --retry-delay 3 "$link" -o "$tmp_path"; then
-			ok=1
-			break
-		fi
-		log "  attempt $i/$attempts failed (direct)"
-		sleep $((i * 2))
-	done
+	if curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 3 --retry-all-errors "$link" -o "$tmp_path"; then
+		ok=1
+	else
+		log "  direct download failed"
+	fi
 
 	if [[ $ok -eq 0 && -n "$mirror" ]]; then
 		log "  trying mirror: $mirror"
-		if curl -fsSL --connect-timeout 15 --max-time 300 --retry 1 --retry-delay 3 "$mirror" -o "$tmp_path"; then
+		if curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 3 --retry-all-errors "$mirror" -o "$tmp_path"; then
 			ok=1
 		else
 			log "  mirror also failed"
