@@ -14,7 +14,12 @@ if [[ "$SUM1" != "$SUM2" ]]; then
 fi
 ./parse.sh "$@"
 [[ -x cdn-pin.sh ]] && { ./cdn-pin.sh || true; }
-[[ -f proton-pick.py ]] && { python3 proton-pick.py --install >/dev/null || true; }
+# Таймер подбора Proton нужен только при наличии туннеля warp-*, иначе выключаем
+if [[ -f proton-pick.py ]] && compgen -G '/etc/wireguard/warp-*.conf' >/dev/null; then
+	python3 proton-pick.py --install >/dev/null || true
+else
+	systemctl disable --now proton-pick.timer &>/dev/null || true
+fi
 ./custom-doall.sh "$@" || true
 
 echo "Execution time: $SECONDS seconds"
