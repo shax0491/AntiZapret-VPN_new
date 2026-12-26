@@ -152,7 +152,7 @@ bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/shax04
 * Включить изоляцию VPN-клиентов и сервера
 * Указать доменное имя для подключения к OpenVPN и WireGuard/AmneziaWG
 * Пустить все домены через AntiZapret VPN кроме российских доменов и доменов из `config/exclude-hosts.txt`
-* Добавить IP-адреса необходимые для работы: Discord, Telegram, WhatsApp, Roblox и Cloudflare
+* Добавить IP-адреса необходимые для работы: Discord, Telegram, WhatsApp, Roblox, Cloudflare и Fastly
 
 Если для WARP-style egress выбран **Proton VPN**, скрипт попросит вставить содержимое WireGuard-конфига (Proton: Downloads → WireGuard configuration, или через `protonvpn-cli`) отдельно для AntiZapret VPN и/или полного VPN — вставьте текст и нажмите `Ctrl+D`.
 
