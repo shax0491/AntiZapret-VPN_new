@@ -32,6 +32,9 @@ jobs:
             mv -f "$f.new" "$f"
           done < /tmp/upstream-files.txt
 
+      - name: Append this fork's own networks
+        run: bash .github/add-download-extra.sh
+
       - name: Commit and push if anything changed
         run: |
           set -e
