@@ -6,10 +6,42 @@
 #
 export LC_ALL=C
 
-# --update ставит новое ядро без перезагрузки (reboot-required), поэтому повторному --update она не нужна
-if { [[ -f /var/run/reboot-required ]] && [[ "$1" != '--update' && "$AZ_UPDATE" != 'y' ]]; } || pidof apt apt-get dpkg unattended-upgrades &>/dev/null; then
-	echo 'Error: You need to reboot this server before installation!'
+if [[ "$EUID" -ne 0 ]]; then
+	echo 'Error: You need to run this as root!'
+	exit 3
+fi
+
+if pidof apt apt-get dpkg unattended-upgrades &>/dev/null; then
+	echo 'Error: apt/dpkg is busy (system update is running)! Wait until it finishes and run this script again'
 	exit 2
+fi
+
+# Обновления ждут перезагрузки либо установлено ядро новее запущенного: модули AmneziaWG и OpenVPN DCO собрались бы
+# не под то ядро. Здесь ещё ничего не изменено, поэтому после перезагрузки достаточно повторить ту же команду.
+# При --update не спрашиваем: он сам ставит новое ядро без перезагрузки
+if [[ "$1" != '--update' && "$AZ_UPDATE" != 'y' ]]; then
+	NEWEST_KERNEL="$(ls /boot/vmlinuz-* 2>/dev/null | sed 's|.*/vmlinuz-||' | sort -V | tail -n 1)"
+	REBOOT_REASON=
+	[[ -f /var/run/reboot-required ]] && REBOOT_REASON+='\n    - installed updates require a reboot (/var/run/reboot-required)'
+	[[ -n "$NEWEST_KERNEL" && "$NEWEST_KERNEL" != "$(uname -r)" ]] && REBOOT_REASON+="\n    - kernel $NEWEST_KERNEL is installed, but $(uname -r) is running"
+	if [[ -n "$REBOOT_REASON" ]]; then
+		echo -e "\e[1;33mWarning! Reboot this server before installation:\e[0m$REBOOT_REASON"
+		echo 'Otherwise AmneziaWG and OpenVPN DCO kernel modules may be built for the wrong kernel'
+		echo 'Nothing has been changed yet: after the reboot just run the same command again'
+		if [[ "$1" == '--auto' || "$AZ_AUTO" == 'y' ]]; then
+			[[ -f /var/run/reboot-required ]] && REBOOT_CHOICE="${REBOOT_CHOICE:-3}" || REBOOT_CHOICE="${REBOOT_CHOICE:-2}"
+		fi
+		[[ -z "$REBOOT_CHOICE" ]] && echo '    1) Reboot now, recommended by default
+    2) Continue without reboot (e.g. the provider boots its own kernel)
+    3) Exit'
+		until [[ "$REBOOT_CHOICE" =~ ^[1-3]$ ]]; do
+			read -rp 'Your choice [1-3]: ' -e -i 1 REBOOT_CHOICE
+		done
+		case "$REBOOT_CHOICE" in
+			1) reboot; exit 2 ;;
+			3) exit 2 ;;
+		esac
+	fi
 fi
 
 systemctl stop apt-daily.timer 2>/dev/null
@@ -17,11 +49,6 @@ systemctl stop apt-daily-upgrade.timer 2>/dev/null
 systemctl stop apt-daily 2>/dev/null
 systemctl stop apt-daily-upgrade 2>/dev/null
 systemctl stop unattended-upgrades 2>/dev/null
-
-if [[ "$EUID" -ne 0 ]]; then
-	echo 'Error: You need to run this as root!'
-	exit 3
-fi
 
 cd /root
 
@@ -43,7 +70,7 @@ AZ_DEFAULTS=(OPENVPN_UDP_ENABLE=y OPENVPN_TCP_ENABLE=n WIREGUARD_ENABLE=y AWG2_M
 	FLOOD_PROTECTION=y TORRENT_GUARD=y RESTRICT_FORWARD=y CLIENT_ISOLATION=y ROUTE_ALL=n CLOUDFLARE_INCLUDE=y
 	TELEGRAM_INCLUDE=y WHATSAPP_INCLUDE=y FASTLY_INCLUDE=y RECONNECT_WARP=n AZ_DUALSTACK=n AZ_EGRESS_GUARD=n AZ_REVERSE_TUNNEL=n
 	IPV6_PROFILE_OPENVPN=dual IPV6_PROFILE_WG=dual IPV6_PROFILE_AWG2=dual IPV6_PROFILE_AWG3=dual
-	WARP_PROVIDER_CHOICE=1)
+	WARP_PROVIDER_CHOICE=1 REMOVE_PACKAGES=n CLEAN_LOGS=n)
 if [[ "$AZ_AUTO" == 'y' && "$AZ_UPDATE" != 'y' ]]; then
 	ANTIZAPRET_WARP="${ANTIZAPRET_WARP:-1}"
 	VPN_WARP="${VPN_WARP:-1}"
@@ -81,9 +108,10 @@ if [[ "$(systemd-detect-virt)" == 'openvz' || "$(systemd-detect-virt)" == 'lxc' 
 	exit 4
 fi
 
-OS="$(lsb_release -si | tr '[:upper:]' '[:lower:]')"
-VERSION="$(lsb_release -rs | cut -d '.' -f1)"
-CODENAME="$(lsb_release -cs)"
+# /etc/os-release есть всегда, а lsb_release на минимальных образах Debian не установлен
+OS="$(. /etc/os-release; echo "$ID")"
+VERSION="$(. /etc/os-release; echo "${VERSION_ID%%.*}")"
+CODENAME="$(. /etc/os-release; echo "$VERSION_CODENAME")"
 ARCH="$(dpkg --print-architecture)"
 
 if [[ "$OS" == 'debian' ]]; then
@@ -101,15 +129,26 @@ else
 	exit 7
 fi
 
-echo 'Cleaning disk, please wait...'
-journalctl --vacuum-size=1B -q
-find /var/log -name "*.gz" -delete
-find /var/log -name "*.1" -delete
-find /var/log -type f -exec truncate -s 0 {} +
-[[ -d /etc/openvpn/server/logs ]] && find /etc/openvpn/server/logs -type f -exec truncate -s 0 {} +
+# Загрузка с повторами: кратковременный сбой сети не должен ронять установку
+fetch() {
+	curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 3 --retry-all-errors "$@"
+}
+git_clone() {
+	local i
+	for i in 1 2 3; do
+		rm -rf "${!#}"
+		git clone "$@" && return 0
+		echo "git clone failed (attempt $i of 3)"
+		sleep 3
+	done
+	return 1
+}
+
+echo 'Checking packages, please wait...'
 # Изменённые конфиги пакетов оставляем как есть без вопроса: на образах HostVDS cloud-init
 # (cloud.cfg) спрашивал Y/I/N/O/D/Z, apt-get upgrade падал, а службы к тому времени уже остановлены
-echo 'Dpkg::Options { "--force-confdef"; "--force-confold"; };' > /etc/apt/apt.conf.d/99antizapret-confold
+echo 'Dpkg::Options { "--force-confdef"; "--force-confold"; };
+Acquire::Retries "3";' > /etc/apt/apt.conf.d/99antizapret-confold
 DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure -a >/dev/null
 DEBIAN_FRONTEND=noninteractive apt-get install -f -y >/dev/null
 apt-get clean >/dev/null
@@ -215,30 +254,48 @@ until [[ "$OPENVPN_DCO" =~ (y|n) ]]; do
 	read -rp 'Turn on OpenVPN DCO? [y/n]: ' -e -i y OPENVPN_DCO
 done
 echo
-echo -e 'Choose Cloudflare WARP for \e[1;32mAntiZapret VPN\e[0m (antizapret-*) outbound traffic:'
+if [[ -z "$ANTIZAPRET_WARP" && -z "$VPN_WARP" ]]; then
+	echo 'Choose how client traffic leaves this server:'
+	echo '    1) Server IP        - No extra tunnel, nothing else to enter, recommended by default'
+	echo '    2) Cloudflare WARP  - Free, the key is issued automatically and installation goes on'
+	echo '    3) Proton VPN       - You paste WireGuard config from your Proton account'
+	until [[ "$EXIT_CHOICE" =~ ^[1-3]$ ]]; do
+		read -rp 'Exit choice [1-3]: ' -e -i 1 EXIT_CHOICE
+	done
+	case "$EXIT_CHOICE" in
+		1) ANTIZAPRET_WARP=1; VPN_WARP=1 ;;
+		2) WARP_PROVIDER_CHOICE=2 ;;
+		3) WARP_PROVIDER_CHOICE=1 ;;
+	esac
+	echo
+fi
+if [[ -z "$ANTIZAPRET_WARP" ]]; then
+echo -e 'Choose what \e[1;32mAntiZapret VPN\e[0m (antizapret-*) sends through WARP/Proton:'
 echo '    1) None    - Do not use'
 echo '    2) All     - Route all traffic (domains and IPs)'
 echo '    3) Domain  - Route AntiZapret domains and config/include-warp-hosts.txt, excluding config/exclude-warp-hosts.txt'
 echo '    4) Custom  - Route domains only from config/include-warp-hosts.txt, excluding config/exclude-warp-hosts.txt'
 until [[ "$ANTIZAPRET_WARP" =~ ^[1-4]$ ]]; do
-	read -rp 'WARP choice [1-4]: ' -e -i 2 ANTIZAPRET_WARP
+	read -rp 'Your choice [1-4]: ' -e -i 2 ANTIZAPRET_WARP
 done
 echo
-echo -e 'Choose Cloudflare WARP for \e[1;32mfull VPN\e[0m (vpn-*) outbound traffic:'
+fi
+if [[ -z "$VPN_WARP" ]]; then
+echo -e 'Choose what \e[1;32mfull VPN\e[0m (vpn-*) sends through WARP/Proton:'
 echo '    1) None  - Do not use (recommended: native exit and native IPv6; Proton tunnels are limited per account)'
 echo '    2) All   - Route all traffic (domains and IPs)'
 until [[ "$VPN_WARP" =~ ^[1-2]$ ]]; do
-	read -rp 'WARP choice [1-2]: ' -e -i 1 VPN_WARP
+	read -rp 'Your choice [1-2]: ' -e -i 1 VPN_WARP
 done
 echo
+fi
 
 # Провайдер не нужен, если WARP не используется ни для AntiZapret, ни для
 # полного VPN - раньше этот вопрос задавался ДО вышестоящих двух и его
 # невозможно было пропустить даже выбрав "None" для обоих scope ниже.
 if [[ "$ANTIZAPRET_WARP" != '1' || "$VPN_WARP" != '1' ]]; then
-	echo -e 'Choose egress VPN provider for \e[1;32mWARP-style\e[0m outbound routing (used above for AntiZapret and/or full VPN):'
-	echo '    1) Proton VPN      - Recommended: stable, no forced RU geo-exit, paste your own WireGuard config'
-	echo '    2) Cloudflare WARP - Legacy, auto-registered, endpoint may be unstable or geolocate as RU'
+	# Уже выбран выше; вопрос остаётся, если охват задан переменными окружения без провайдера
+	[[ -z "$WARP_PROVIDER_CHOICE" ]] && echo 'Choose tunnel provider: 1) Proton VPN (paste your WireGuard config)  2) Cloudflare WARP (key is issued automatically)'
 	until [[ "$WARP_PROVIDER_CHOICE" =~ ^[1-2]$ ]]; do
 		read -rp 'Provider choice [1-2]: ' -e -i 1 WARP_PROVIDER_CHOICE
 	done
@@ -324,11 +381,32 @@ read_proton_config() {
 	cat < /dev/tty
 }
 
+# $1 = префикс переменных, $2 = для какого VPN. Код 1 - конфиг не вставлен (пустой ввод), идём дальше без Proton
+ask_proton_config() {
+	local prefix="$1" label="$2" raw
+	while true; do
+		echo "Paste Proton WireGuard config for $label, then press Ctrl+D:"
+		raw="$(read_proton_config)"
+		if [[ -z "${raw//[[:space:]]/}" ]]; then
+			echo "No config, $label will use the server IP"
+			echo
+			return 1
+		fi
+		if parse_proton_wg_conf "$raw" "$prefix"; then
+			[[ "$prefix" != 'PROTON_VPN' || "$PROTON_VPN_PRIVATE_KEY" != "$PROTON_ANTIZAPRET_PRIVATE_KEY" ]] && break
+			echo 'This key is already used for AntiZapret VPN, Proton allows one connection per key: paste a DIFFERENT config'
+		fi
+	done
+	echo "Proton config for $label accepted"
+	echo
+}
+
 # При обновлении конфиг Proton спрашиваем только для того охвата, где ключа ещё нет
 if [[ "$WARP_PROVIDER" == 'proton' ]] && ! [[ "$AZ_UPDATE" == 'y' && ( "$ANTIZAPRET_WARP" == '1' || -n "$PROTON_ANTIZAPRET_PRIVATE_KEY" ) && ( "$VPN_WARP" == '1' || -n "$PROTON_VPN_PRIVATE_KEY" ) ]]; then
-	echo 'Proton VPN has no simple scriptable login API (SRP auth). Get a WireGuard config from'
-	echo 'your Proton account (Downloads -> WireGuard configuration) or via the official protonvpn-cli,'
-	echo 'then paste its full content below.'
+	echo 'Where to get the config: account.protonvpn.com -> Downloads -> WireGuard configuration'
+	echo '(platform: Router or GNU/Linux). Paste the whole file, press Enter and then Ctrl+D.'
+	echo 'No config at hand? Press Ctrl+D on an empty line: installation goes on without Proton,'
+	echo 'you can add the keys later (see README)'
 	echo
 
 	if [[ "$ANTIZAPRET_WARP" != '1' && "$VPN_WARP" != '1' ]]; then
@@ -341,33 +419,13 @@ if [[ "$WARP_PROVIDER" == 'proton' ]] && ! [[ "$AZ_UPDATE" == 'y' && ( "$ANTIZAP
 	fi
 
 	if [[ "$ANTIZAPRET_WARP" != '1' && -z "$PROTON_ANTIZAPRET_PRIVATE_KEY" ]]; then
-		echo 'Paste Proton VPN WireGuard config for AntiZapret VPN egress, then press Ctrl+D to finish:'
-		RAW="$(read_proton_config)"
-		until parse_proton_wg_conf "$RAW" PROTON_ANTIZAPRET; do
-			echo 'Paste again, then press Ctrl+D to finish:'
-			RAW="$(read_proton_config)"
-		done
-		echo
+		ask_proton_config PROTON_ANTIZAPRET 'AntiZapret VPN' || ANTIZAPRET_WARP=1
 	fi
 
 	if [[ "$VPN_WARP" != '1' && -z "$PROTON_VPN_PRIVATE_KEY" ]]; then
-		echo 'Paste Proton VPN WireGuard config for full VPN egress, then press Ctrl+D to finish:'
-		RAW="$(read_proton_config)"
-		until parse_proton_wg_conf "$RAW" PROTON_VPN; do
-			echo 'Paste again, then press Ctrl+D to finish:'
-			RAW="$(read_proton_config)"
-		done
-		if [[ "$ANTIZAPRET_WARP" != '1' && "$PROTON_VPN_PRIVATE_KEY" == "$PROTON_ANTIZAPRET_PRIVATE_KEY" ]]; then
-			echo 'Error! This is the same key you already pasted for AntiZapret VPN egress.'
-			echo 'Paste a DIFFERENT Proton WireGuard config for full VPN egress, then press Ctrl+D to finish:'
-			RAW="$(read_proton_config)"
-			until parse_proton_wg_conf "$RAW" PROTON_VPN && [[ "$PROTON_VPN_PRIVATE_KEY" != "$PROTON_ANTIZAPRET_PRIVATE_KEY" ]]; do
-				echo 'Still the same key (or invalid config). Paste a DIFFERENT Proton config, then press Ctrl+D to finish:'
-				RAW="$(read_proton_config)"
-			done
-		fi
-		echo
+		ask_proton_config PROTON_VPN 'full VPN' || VPN_WARP=1
 	fi
+	[[ "$ANTIZAPRET_WARP" == '1' && "$VPN_WARP" == '1' ]] && WARP_PROTECTION=n
 fi
 
 echo -e 'Choose DNS resolvers for \e[1;32mAntiZapret VPN\e[0m (antizapret-*):'
@@ -460,7 +518,7 @@ done
 echo
 echo 'Warning! SSH protection may block your IP after 5 logins/minute!'
 until [[ "$SSH_PROTECTION" =~ (y|n) ]]; do
-	read -rp 'Enable SSH brute-force protection? [y/n]: ' -e -i y SSH_PROTECTION
+	read -rp 'Enable SSH brute-force protection (replaces fail2ban and sshguard)? [y/n]: ' -e -i y SSH_PROTECTION
 done
 echo
 echo 'Warning! Attack protection may block VPN or third-party applications!'
@@ -580,7 +638,24 @@ if [[ "$AZ_UPDATE" != 'y' && "$AZ_AUTO" != 'y' ]]; then
 		echo
 	done
 fi
+echo 'Packages usually not needed on a VPN server (snapd, rsyslog, apparmor, fwupd, udisks2, cups, bluez, ...)'
+echo 'use memory, but other software on this server may need them. Choose "n" if you are not sure'
+until [[ "$REMOVE_PACKAGES" =~ ^(y|n)$ ]]; do
+	read -rp 'Remove these packages? [y/n]: ' -e -i n REMOVE_PACKAGES
+done
+echo
+until [[ "$CLEAN_LOGS" =~ ^(y|n)$ ]]; do
+	read -rp 'Delete old system logs (journal and /var/log) to free disk space? [y/n]: ' -e -i n CLEAN_LOGS
+done
+echo
 echo 'Installation, please wait...'
+
+if [[ "$CLEAN_LOGS" == 'y' ]]; then
+	journalctl --vacuum-size=1B -q
+	find /var/log -name "*.gz" -delete
+	find /var/log -name "*.1" -delete
+	find /var/log -type f -exec truncate -s 0 {} +
+fi
 
 # На первой установке (и на переустановке до появления AmneziaWG 2) часть этих юнитов
 # ещё не существует - systemctl тогда пишет красным "Unit file ... does not exist" в stderr,
@@ -607,72 +682,31 @@ systemctl disable --now amneziawg@vpn2 2>/dev/null || true
 # аккаунт - актуальное состояние решает блок с WARP_PROVIDER ниже, а не история.
 systemctl disable --now warpscout-refresh.timer 2>/dev/null || true
 
-apt-get purge -y ufw
-apt-get purge -y firewalld
-apt-get purge -y apparmor
-apt-get purge -y apport
-apt-get purge -y modemmanager
-apt-get purge -y snapd
-apt-get purge -y upower
-apt-get purge -y multipath-tools
-apt-get purge -y rsyslog
-apt-get purge -y udisks2
-apt-get purge -y tuned
-apt-get purge -y sysstat
-apt-get purge -y acpid
-apt-get purge -y fwupd
-apt-get purge -y watchdog
-apt-get purge -y pcscd
-apt-get purge -y packagekit
+# Мешают работе: ufw и firewalld ставят свои правила поверх правил AntiZapret, openvpn-dco-dkms - старый модуль DCO
+for AZ_PKG in ufw firewalld openvpn-dco-dkms; do
+	dpkg -s "$AZ_PKG" &>/dev/null && apt-get purge -y "$AZ_PKG"
+done
 
-# Апстрим 17.10: ещё лишние на VPS пакеты и службы (удаляются, только если стоят)
-dpkg -s thermald &>/dev/null && apt-get purge -y thermald
-dpkg -s open-iscsi &>/dev/null && apt-get purge -y open-iscsi
-dpkg -s ubuntu-drivers-common &>/dev/null && apt-get purge -y ubuntu-drivers-common
-dpkg -s avahi-daemon &>/dev/null && apt-get purge -y avahi-daemon
-dpkg -s accountsservice &>/dev/null && apt-get purge -y accountsservice
-dpkg -s bolt &>/dev/null && apt-get purge -y bolt
-dpkg -s plymouth &>/dev/null && apt-get purge -y plymouth
-dpkg -s popularity-contest &>/dev/null && apt-get purge -y popularity-contest
-dpkg -s whoopsie &>/dev/null && apt-get purge -y whoopsie
-dpkg -s landscape-common &>/dev/null && apt-get purge -y landscape-common
-dpkg -s canonical-livepatch &>/dev/null && apt-get purge -y canonical-livepatch
-dpkg -s ppp &>/dev/null && apt-get purge -y ppp
-dpkg -s speech-dispatcher &>/dev/null && apt-get purge -y speech-dispatcher
-dpkg -s brltty &>/dev/null && apt-get purge -y brltty
-dpkg -s bluez &>/dev/null && apt-get purge -y bluez
-dpkg -s bluetooth &>/dev/null && apt-get purge -y bluetooth
-dpkg -s wpasupplicant &>/dev/null && apt-get purge -y wpasupplicant
-dpkg -s cups &>/dev/null && apt-get purge -y cups
-dpkg -s cups-browsed &>/dev/null && apt-get purge -y cups-browsed
-dpkg -s cups-client &>/dev/null && apt-get purge -y cups-client
-dpkg -s cups-daemon &>/dev/null && apt-get purge -y cups-daemon
-dpkg -s cups-common &>/dev/null && apt-get purge -y cups-common
-dpkg -s nfs-common &>/dev/null && apt-get purge -y nfs-common
-dpkg -s rpcbind &>/dev/null && apt-get purge -y rpcbind
-dpkg -s cifs-utils &>/dev/null && apt-get purge -y cifs-utils
-dpkg -s ntfs-3g &>/dev/null && apt-get purge -y ntfs-3g
-dpkg -s os-prober &>/dev/null && apt-get purge -y os-prober
-dpkg -s laptop-detect &>/dev/null && apt-get purge -y laptop-detect
-dpkg -s powermgmt-base &>/dev/null && apt-get purge -y powermgmt-base
-dpkg -s xdg-user-dirs &>/dev/null && apt-get purge -y xdg-user-dirs
-dpkg -s update-notifier-common &>/dev/null && apt-get purge -y update-notifier-common
-dpkg -s at &>/dev/null && apt-get purge -y at
-dpkg -s spice-vdagent &>/dev/null && apt-get purge -y spice-vdagent
-dpkg -s libnss-mdns &>/dev/null && apt-get purge -y libnss-mdns
-dpkg -s byobu &>/dev/null && apt-get purge -y byobu
-dpkg -s ubuntu-advantage-tools &>/dev/null && apt-get purge -y ubuntu-advantage-tools
-dpkg -s ubuntu-pro-client &>/dev/null && apt-get purge -y ubuntu-pro-client
-dpkg -s pollinate &>/dev/null && apt-get purge -y pollinate
-dpkg -s secureboot-db &>/dev/null && apt-get purge -y secureboot-db
-dpkg -s telnet &>/dev/null && apt-get purge -y telnet
-dpkg -s inetutils-telnet &>/dev/null && apt-get purge -y inetutils-telnet
-dpkg -s ftp &>/dev/null && apt-get purge -y ftp
-dpkg -s tnftp &>/dev/null && apt-get purge -y tnftp
-dpkg -s lxd-installer &>/dev/null && apt-get purge -y lxd-installer
-dpkg -s lxd-agent-loader &>/dev/null && apt-get purge -y lxd-agent-loader
-dpkg -s openvpn-dco-dkms &>/dev/null && apt-get purge -y openvpn-dco-dkms
-#dpkg -s pastebinit &>/dev/null && apt-get purge -y pastebinit
+if [[ "$REMOVE_PACKAGES" == 'y' ]]; then
+	for AZ_PKG in \
+		apparmor apport modemmanager snapd upower multipath-tools rsyslog udisks2 tuned sysstat acpid fwupd \
+		watchdog pcscd packagekit thermald open-iscsi ubuntu-drivers-common avahi-daemon accountsservice \
+		bolt plymouth popularity-contest whoopsie landscape-common canonical-livepatch ppp speech-dispatcher \
+		brltty bluez bluetooth wpasupplicant cups cups-browsed cups-client cups-daemon cups-common \
+		nfs-common rpcbind cifs-utils ntfs-3g os-prober laptop-detect powermgmt-base xdg-user-dirs \
+		update-notifier-common at spice-vdagent libnss-mdns byobu ubuntu-advantage-tools ubuntu-pro-client \
+		pollinate secureboot-db telnet inetutils-telnet ftp tnftp lxd-installer lxd-agent-loader; do
+		dpkg -s "$AZ_PKG" &>/dev/null && apt-get purge -y "$AZ_PKG"
+	done
+elif [[ -d /etc/apparmor.d ]]; then
+	# AppArmor остаётся, выключаются только его профили openvpn и wg (есть в Ubuntu новее 24.04):
+	# они не дают службам запускать up.sh и читать наши каталоги
+	mkdir -p /etc/apparmor.d/disable
+	for AZ_PROFILE in openvpn wg wg-quick; do
+		[[ -f "/etc/apparmor.d/$AZ_PROFILE" ]] && apparmor_parser -R "/etc/apparmor.d/$AZ_PROFILE" 2>/dev/null
+		ln -sf "/etc/apparmor.d/$AZ_PROFILE" "/etc/apparmor.d/disable/$AZ_PROFILE"
+	done
+fi
 
 # Отключим ненужные службы
 systemctl disable --now ifupdown-wait-online 2>/dev/null || true
@@ -711,7 +745,7 @@ echo 'nf_conntrack' > /etc/modules-load.d/nf_conntrack.conf
 set -e
 
 handle_error() {
-	echo "$(lsb_release -ds) $(uname -r) $(date --iso-8601=seconds)"
+	echo "$OS $VERSION $(uname -r) $(date --iso-8601=seconds)"
 	echo -e "\e[1;31mError at line $2: $3 (exit code $1)\e[0m"
 	exit 1
 }
@@ -738,10 +772,10 @@ apt-get install -y curl gpg
 
 mkdir -p /etc/apt/keyrings
 
-curl -fL --connect-timeout 30 https://pkg.labs.nic.cz/gpg -o /etc/apt/keyrings/cznic-labs-pkg.gpg
+fetch https://pkg.labs.nic.cz/gpg -o /etc/apt/keyrings/cznic-labs-pkg.gpg
 echo "deb [signed-by=/etc/apt/keyrings/cznic-labs-pkg.gpg] https://pkg.labs.nic.cz/knot-resolver $CODENAME main" > /etc/apt/sources.list.d/cznic-labs-knot-resolver.list
 
-curl -fL --connect-timeout 30 https://swupdate.openvpn.net/repos/repo-public.gpg | gpg --yes --dearmor -o /etc/apt/keyrings/openvpn-repo-public.gpg
+fetch https://swupdate.openvpn.net/repos/repo-public.gpg | gpg --yes --dearmor -o /etc/apt/keyrings/openvpn-repo-public.gpg
 echo "deb [signed-by=/etc/apt/keyrings/openvpn-repo-public.gpg] https://build.openvpn.net/debian/openvpn/release/2.7 $CODENAME main" > /etc/apt/sources.list.d/openvpn-aptrepo.list
 
 if [[ "$OS" == 'debian' ]]; then
@@ -785,9 +819,13 @@ if command -v go &>/dev/null; then
 	[[ "$GOMINOR" -ge 24 ]] && NEED_GO=n
 fi
 if [[ "$NEED_GO" == 'y' ]]; then
-	GO_VER="$(curl -sf 'https://go.dev/dl/?mode=json' | grep -oP '"version":\s*"\Kgo[0-9.]+' | head -1)"
+	GO_VER="$(fetch 'https://go.dev/dl/?mode=json' | grep -oP '"version":\s*"\Kgo[0-9.]+' | head -1)" || true
+	GO_VER="${GO_VER:-go1.24.4}"
 	[[ "$ARCH" == 'arm64' ]] && GOARCH='arm64' || GOARCH='amd64'
-	curl -sfL "https://dl.google.com/go/${GO_VER}.linux-${GOARCH}.tar.gz" | tar -C /usr/local -xz
+	fetch "https://dl.google.com/go/${GO_VER}.linux-${GOARCH}.tar.gz" -o /tmp/go.tar.gz
+	rm -rf /usr/local/go
+	tar -C /usr/local -xzf /tmp/go.tar.gz
+	rm -f /tmp/go.tar.gz
 	ln -sf /usr/local/go/bin/go /usr/local/bin/go
 fi
 
@@ -795,24 +833,24 @@ systemctl disable --now amneziawg@antizapret2 2>/dev/null || true
 systemctl disable --now amneziawg@vpn2 2>/dev/null || true
 
 rm -rf /tmp/amneziawg-go
-git clone --depth=1 https://github.com/amnezia-vpn/amneziawg-go.git /tmp/amneziawg-go
+git_clone --depth=1 https://github.com/amnezia-vpn/amneziawg-go.git /tmp/amneziawg-go
 make -C /tmp/amneziawg-go
 install -m 755 /tmp/amneziawg-go/amneziawg-go /usr/local/bin/amneziawg-go
 
 rm -rf /tmp/amneziawg-tools
-git clone --depth=1 https://github.com/amnezia-vpn/amneziawg-tools.git /tmp/amneziawg-tools
+git_clone --depth=1 https://github.com/amnezia-vpn/amneziawg-tools.git /tmp/amneziawg-tools
 make -C /tmp/amneziawg-tools/src
 make -C /tmp/amneziawg-tools/src install PREFIX=/usr/local
 
 rm -rf /tmp/amneziawg-go /tmp/amneziawg-tools
 
 rm -rf /tmp/dnslib
-git clone --depth 1 https://github.com/paulc/dnslib.git /tmp/dnslib
+git_clone --depth 1 https://github.com/paulc/dnslib.git /tmp/dnslib
 PIP_BREAK_SYSTEM_PACKAGES=1 python3 -m pip install --force-reinstall --user /tmp/dnslib
 
 rm -rf /tmp/antizapret
 # AZ_BRANCH - ветка форка для проверки изменений до слияния в main
-git clone -b "${AZ_BRANCH:-main}" https://github.com/shax0491/AntiZapret-VPN_new.git /tmp/antizapret
+git_clone -b "${AZ_BRANCH:-main}" https://github.com/shax0491/AntiZapret-VPN_new.git /tmp/antizapret
 
 cp /root/antizapret/config/*.txt /tmp/antizapret/setup/root/antizapret/config/ 2>/dev/null || true
 cp /root/antizapret/custom*.sh /tmp/antizapret/setup/root/antizapret/ 2>/dev/null || true
@@ -1162,7 +1200,7 @@ systemctl enable antizapret-update.timer
 systemctl enable antizapret-update
 if [[ "$WARP_PROVIDER" == 'cloudflare' && ( "$ANTIZAPRET_WARP" != '1' || "$VPN_WARP" != '1' ) ]]; then
 	echo 'Installing warpscout (periodic WARP endpoint health check)...'
-	curl -fsSL https://raw.githubusercontent.com/vernette/warpscout/master/install.sh | sh || true
+	fetch https://raw.githubusercontent.com/vernette/warpscout/master/install.sh | sh || true
 	command -v warpscout &>/dev/null && warpscout register &>/dev/null || true
 	systemctl enable warpscout-refresh.timer
 	systemctl start warpscout-refresh.timer
