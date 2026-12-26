@@ -120,7 +120,27 @@ iptables -t nat -S PREROUTING | grep 10.9.
 bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/shax0491/AntiZapret-VPN_new/main/setup.sh)
 ```
 
-**Про вопросы про Cloudflare WARP / Proton.** Для AntiZapret и полного VPN по умолчанию предлагается вариант `2) All`: тогда установщик попросит вставить конфиг Proton VPN WireGuard (для AntiZapret и для полного VPN нужны два разных ключа; пропустить вопрос нельзя, он повторяется, пока конфиг не станет корректным). Если Proton не нужен, на вопросах `WARP choice [1-4]` (AntiZapret) и `WARP choice [1-2]` (полный VPN) введите `1` (None), остальные вопросы можно принимать по умолчанию клавишей Enter. Установка заканчивается перезагрузкой сервера (новое ядро с модулем AmneziaWG); после неё создайте клиента: `/root/antizapret/client.sh 1 ИМЯ СРОК_ДНЕЙ`.
+**Как трафик клиентов выходит в интернет** — первый важный вопрос установщика (`Exit choice [1-3]`):
+
+| Ответ | Что будет | Что нужно от вас |
+|---|---|---|
+| `1` Server IP (по умолчанию) | Выход с IP самого сервера | Ничего |
+| `2` Cloudflare WARP | Ключ выпускается автоматически, установка идёт дальше сама | Ничего |
+| `3` Proton VPN | Выход через ваш аккаунт Proton | Вставить WireGuard-конфиг из кабинета Proton (Downloads → WireGuard configuration), Enter и `Ctrl+D`. Для AntiZapret и полного VPN нужны два разных конфига |
+
+Для WARP и Proton дальше спросят, что именно через них пускать (AntiZapret, полный VPN). Если конфига Proton под рукой нет, нажмите `Ctrl+D` на пустой строке: установка продолжится с выходом через IP сервера, ключи можно добавить позже (раздел «Настройка», пункты 7–7в).
+
+**Что установщик спрашивает, прежде чем менять сервер:**
+* **Перезагрузка.** Если система ждёт перезагрузки (`/var/run/reboot-required`) или установлено ядро новее запущенного, скрипт предупредит и предложит перезагрузиться. До этого момента ничего не меняется: после перезагрузки повторите ту же команду.
+* **Лишние пакеты и журналы.** Удаление `snapd`, `rsyslog`, `apparmor` и других необязательных пакетов и очистка `/var/log` — только по вашему `y`, по умолчанию `n`. Без вопроса удаляются `ufw` и `firewalld` (их правила конфликтуют с правилами AntiZapret), а при включённой защите SSH — `fail2ban` и `sshguard`.
+
+Остальные вопросы можно принимать клавишей Enter. Установка заканчивается перезагрузкой сервера (новое ядро с модулем AmneziaWG); после неё создайте клиента: `/root/antizapret/client.sh 1 ИМЯ СРОК_ДНЕЙ`.
+
+**Установить без единого вопроса** (ответы по умолчанию, выход с IP сервера; любой ответ можно задать переменной окружения):
+
+```bash
+bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/shax0491/AntiZapret-VPN_new/main/setup.sh) --auto
+```
 
 **Обновить без вопросов и без перезагрузки** (настройки, ключи, клиенты и параметры обфускации AmneziaWG сохраняются):
 
@@ -135,8 +155,8 @@ bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/shax04
 **Изменить настройки (или нажимать Enter для выбора значения по умолчанию):**
 * Установить патч для обхода блокировки протокола OpenVPN (только для UDP соединений)
 * Включить OpenVPN DCO
-* Выбрать провайдера для WARP-style исходящего трафика: **Proton VPN** (нужно вставить свой WireGuard-конфиг из личного кабинета Proton при первом ANTIZAPRET_WARP/VPN_WARP ≠ "None") или **Cloudflare WARP** (авторегистрация, как раньше)
-* Включить Cloudflare WARP/Proton VPN для исходящего трафика AntiZapret VPN и обычного VPN
+* Выбрать выход в интернет: IP сервера, Cloudflare WARP или Proton VPN, отдельно для AntiZapret VPN и обычного VPN
+* Удалить необязательные пакеты и старые журналы (по умолчанию нет)
 * Выбрать тип маскировки первого пакета AmneziaWG 2 (TLS ClientHello, QUIC Initial или SIP INVITE)
 * Выбрать DNS для AntiZapret VPN и обычного VPN
 * Включить блокировку рекламы, трекеров и фишинга в AntiZapret VPN и обычном VPN на основе правил AdGuard и OISD
@@ -153,8 +173,6 @@ bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/shax04
 * Указать доменное имя для подключения к OpenVPN и WireGuard/AmneziaWG
 * Пустить все домены через AntiZapret VPN кроме российских доменов и доменов из `config/exclude-hosts.txt`
 * Добавить IP-адреса необходимые для работы: Discord, Telegram, WhatsApp, Roblox, Cloudflare и Fastly
-
-Если для WARP-style egress выбран **Proton VPN**, скрипт попросит вставить содержимое WireGuard-конфига (Proton: Downloads → WireGuard configuration, или через `protonvpn-cli`) отдельно для AntiZapret VPN и/или полного VPN — вставьте текст и нажмите `Ctrl+D`.
 
 Дождаться перезагрузки сервера и скопировать файлы подключений (`*.ovpn` и `*.conf`) с сервера из подпапок `/root/antizapret/client` (например через MobaXterm, FileZilla или WinSCP).
 
@@ -310,16 +328,9 @@ INTERFACES=warp-vpn      # обслуживать только эти тунне
 LIST_URL=https://...     # для AUTO_SWITCH: источник списка серверов
 ```
 
-*Откуда список серверов (нужен только для `AUTO_SWITCH`).* API Proton отдаёт список с ключами серверов только после входа в аккаунт, поэтому его собирает один управляющий сервер (ваш, с вашим аккаунтом Proton), а узлы скачивают готовый JSON по адресу из `LIST_URL` в `/etc/proton-pick.conf` — **без него подбор не работает** (остаётся только проверка туннеля). Адрес по умолчанию не задан. В JSON только публичные данные о серверах Proton. Чтобы поднять источник, на управляющем сервере:
-```bash
-mkdir -p /opt/proton-auto/bin && cd /opt/proton-auto
-# protonvpn-wg-confgen: https://github.com/hatemosphere/protonvpn-wg-confgen/releases (сверьте checksums.txt)
-cp <каталог-со-скриптами-proton-servers>/{fetch.py,login.sh} . && chmod +x fetch.py login.sh
-cp <каталог-со-скриптами-proton-servers>/proton-auto.{service,timer} /etc/systemd/system/
-./login.sh        # один раз: логин, пароль и код 2FA Proton; пароль не сохраняется, сессия продлевается сама
-systemctl daemon-reload && systemctl enable --now proton-auto.timer   # список раз в 6 часов
-```
-`fetch.py` пишет `/var/www/az-lists/proton-servers.json` (путь меняется переменной `PROTON_LIST_OUT`); отдайте его веб-сервером и пропишите адрес в `LIST_URL` на узлах. Если сессия Proton истечёт, узлы продолжат работать по последнему скачанному списку; войти заново — снова `./login.sh`.
+*Список серверов для `AUTO_SWITCH`.* Proton отдаёт его только после входа в аккаунт, поэтому готового адреса в репозитории нет, и без `LIST_URL` скрипт просто проверяет туннель и ничего не подбирает. Если хотите автоподбор, выложите свой JSON по любому адресу и укажите его в `LIST_URL`: список из более чем 100 серверов с полями `name`, `country`, `tier`, `load`, `features` и `endpoints` (`entry_ip`, `exit_ip`, `public_key`, `online`).
+
+*Сервер ключей* (`REKEY_URL`, `REKEY_TOKEN`) тоже необязателен и в репозиторий не входит: это ваш собственный HTTPS-адрес, который выпускает новые ключи Proton и пересылает уведомления в Telegram. Без него ключ меняется вручную (пункт 7), остальное работает.
 
 ---
 
@@ -367,7 +378,7 @@ systemctl daemon-reload && systemctl enable --now proton-auto.timer   # спис
 
 ### Как завернуть домены через WARP
 
-Если при установке для AntiZapret VPN выбран режим WARP **"3) Domain"** или **"4) Custom"** (пункт "Choose Cloudflare WARP for AntiZapret VPN"), исходящий трафик для конкретных доменов можно направить через WARP/Proton отдельно от обычного антизапретовского туннеля:
+Если при установке для AntiZapret VPN выбран режим WARP **"3) Domain"** или **"4) Custom"** (вопрос "Choose what AntiZapret VPN sends through WARP/Proton"), исходящий трафик для конкретных доменов можно направить через WARP/Proton отдельно от обычного антизапретовского туннеля:
 
 * **`config/include-direct-hosts.txt`** — домены, которые идут через AntiZapret VPN, но выходят в интернет с **нативного IP узла**, мимо Proton/WARP (нужно сервисам, которые режут адреса Proton/WARP, например сайтам за Cloudflare). Формат такой же, как у `include-hosts.txt`; отдельно добавлять домен в `include-hosts.txt` не нужно. Только IPv4: AAAA этих доменов клиентам не отдаётся. Работает и при включённом `az-guard` (kill-switch пропускает метку `0x1f41`). Применить: `/root/antizapret/doall.sh`.
 * **`config/include-warp-hosts.txt`** — домены, чей исходящий трафик пойдёт через WARP/Proton (формат такой же, как у `include-hosts.txt`).
