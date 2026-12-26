@@ -328,26 +328,42 @@ def sync_setup(iface: str, cur: dict) -> None:
 def server_list(cfg: dict[str, str], st: dict) -> list[dict]:
     url = cfg.get("LIST_URL", LIST_URL)
     cache = STATE_DIR + "/servers.json"
+    etag = cache + ".etag"
     if not url:
         log("LIST_URL не задан в /etc/proton-pick.conf - подбор по прошлому списку или только проверка")
     try:
         if not url:
             raise ValueError("no LIST_URL")
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "proton-pick"}), timeout=30) as r:
-            data = json.loads(r.read())
-        if isinstance(data, dict):
-            data = data.get("servers", [])
-        if len(data) > 100:
-            os.makedirs(STATE_DIR, exist_ok=True)
-            with open(cache, "w", encoding="utf-8") as f:
-                json.dump(data, f)
-            return data
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=STATE_DIR) as tmp:
+            cmd = ["curl", "-sS", "-m", "30", "-A", "proton-pick", "--compressed", "-o", tmp + "/list",
+                   "--etag-save", tmp + "/etag", "-w", "%{http_code}"]
+            if os.path.exists(cache) and os.path.exists(etag):
+                cmd += ["--etag-compare", etag]
+            r = run(cmd + [url], timeout=35)
+            if r.returncode or r.stdout not in ("200", "304"):
+                raise ValueError(f"HTTP {r.stdout} {r.stderr.strip()}")
+            if r.stdout == "200":
+                with open(tmp + "/list", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    data = data.get("servers", [])
+                if len(data) > 100:
+                    with open(tmp + "/cache", "w", encoding="utf-8") as f:
+                        json.dump(data, f)
+                    os.replace(tmp + "/cache", cache)
+                    # ETag - только после записи списка: иначе 304 закрепил бы битую копию
+                    if os.path.exists(tmp + "/etag"):
+                        os.replace(tmp + "/etag", etag)
+                    return data
     except Exception as e:  # noqa: BLE001 - нет связи с сервером ключей: работаем по прошлому списку
         log(f"server list: {e}; using cache")
     try:
         with open(cache, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
+        if os.path.exists(etag):
+            os.remove(etag)  # копия не читается: в следующий раз скачать целиком
         return []
 
 
