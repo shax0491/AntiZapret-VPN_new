@@ -1,0 +1,6 @@
+[Unit]
+Description=Proton/WARP tunnels watchdog (handshake + egress), log /var/log/proton-watch.log
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /root/antizapret/proton-watch.sh
