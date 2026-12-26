@@ -23,3 +23,7 @@ s.pinimg.com
 
 # --- Cloudflare Turnstile (капча): имя имеет только AAAA ---
 brunhild.challenges.cloudflare.com
+
+# --- Торрент-трекеры (Prowlarr): напрямую часть соединений рвётся ---
+byrutgame.org
+exkinoray.ru
