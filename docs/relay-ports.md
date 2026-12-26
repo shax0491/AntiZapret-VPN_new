@@ -4,11 +4,13 @@
 
 | Смещение | Порт реле | Куда идёт на узле | Протокол |
 |---|---|---|---|
-| +0 | B+0 | 50080 / 50443 | OpenVPN UDP/TCP, split (antizapret) |
-| +1 | B+1 | 51080 / 51443 | OpenVPN, full (vpn) |
-| +3 | B+3 | 53080 / 53443 | WireGuard / AmneziaWG |
-| +5 | B+5 | 51900–51999 | AmneziaWG 2.0 |
-| +6 | B+6 | 51821 | AmneziaWG 3.1 (AWG3) |
+| +0 | B+0 | 50080 | OpenVPN, полный VPN (vpn) |
+| +1 | B+1 | 50443 | OpenVPN, AntiZapret |
+| +2 | B+2 | 51080 | WireGuard / AmneziaWG 1.5, полный VPN |
+| +3 | B+3 | 51443 | WireGuard / AmneziaWG 1.5, AntiZapret |
+| +4 | B+4 | 53080 | AmneziaWG 2.0, полный VPN |
+| +5 | B+5 | 53443 | AmneziaWG 2.0, AntiZapret |
+| +6 | B+6 | 51821 | AmneziaWG 3 (AWG3), оба режима |
 
 Стандартные порты самого `proxy.sh`: 80, 443, 504, 508, 540, 580, 50080, 50443, 51080, 51443, 52080, 52443; 544, 584, 53080, 53443; 51900–51999.
 
@@ -19,3 +21,34 @@
 ## IPv6-путь к узлу
 
 Если прямой IPv4-путь до узла режется, UDP-порт реле можно пробросить на машину с IPv6, которая пересылает пакеты на узел по IPv6 (порт узла 51821). Прокси должен переоткрывать исходящий сокет только если новый сокет молчит или на рабочем сокете ≥4 пакетов подряд остались без ответа: keepalive и загрузка без ответа — норма.
+
+## Реле → узел по IPv6 средствами ядра (ip6tnl)
+
+Если IPv4 UDP от реле до узла режется, а IPv6 проходит, вместо программы-пересыльщика можно поднять между ними туннель IPv4-в-IPv6: DNAT остаётся обычным, всё работает в ядре. Файлы для systemd-networkd на реле (на узле `Local`/`Remote` меняются местами, адрес `10.250.2.2/30`):
+
+```ini
+# /etc/systemd/network/30-ipip-node.netdev
+[NetDev]
+Name=ipip-node
+Kind=ip6tnl
+MTUBytes=1460
+
+[Tunnel]
+Mode=ipip6
+Local=<IPv6 реле>
+Remote=<IPv6 узла>
+EncapsulationLimit=none
+TTL=64
+Independent=true
+
+# /etc/systemd/network/30-ipip-node.network
+[Match]
+Name=ipip-node
+
+[Network]
+Address=10.250.2.1/30
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+```
+
+Дальше `networkctl reload`, на реле — DNAT портов `B+0…B+6` на `10.250.2.2:<порт узла>` и SNAT в `10.250.2.1`. На узле IPv6-адрес реле добавить в `config/allow-ips6.txt`. Проверка: `ping 10.250.2.2` с реле.
