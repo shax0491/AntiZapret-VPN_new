@@ -87,7 +87,7 @@ class ProxyResolver(BaseResolver):
 
     def expire_mapping_worker(self):
         while True:
-            time.sleep(self.expire)
+            time.sleep(min(self.expire,3600))
             try:
                 self.expire_mapping()
             except Exception as e:
@@ -99,14 +99,26 @@ class ProxyResolver(BaseResolver):
                 finally:
                     os._exit(2)
 
+    def active_ips(self):
+        """Адреса из живых соединений conntrack; None - проверить не удалось."""
+        try:
+            r=subprocess.run(["/usr/sbin/conntrack","-L","-f","ipv4"],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=30,check=True,env=self._env)
+        except (OSError,subprocess.SubprocessError) as e:
+            print(f"Error: conntrack: {e}")
+            return None
+        return set(re.findall(r"dst=(\d+\.\d+\.\d+\.\d+)",r.stdout))
+
     def expire_mapping(self):
+        active=self.active_ips()
+        if active is None:
+            return
         with self.lock:
             now=time.time()
             expired=[]
             warp_ips=[]
             mapping_ips=[]
             for (real_ip,warp),entry in self.ip_map.items():
-                if now - entry["used"] > self.expire:
+                if now - entry["used"] > self.expire and entry["fake_ip"] not in active:
                     expired.append((real_ip,warp,entry["fake_ip"]))
             for real_ip,warp,fake_ip in expired:
                 self.ip_pool.add(fake_ip)
@@ -189,7 +201,7 @@ if __name__=="__main__":
     p.add_argument("--dns-timeout",type=float,default=5,help="Upstream DNS timeout (default: 5s)")
     p.add_argument("--fake-cidr",default="198.18.0.0/15",help="Fake IP CIDR (default: 198.18.0.0/15)")
     p.add_argument("--dns-ttl",type=int,default=300,help="TTL in seconds for A records (default: 300)")
-    p.add_argument("--expire",type=int,default=3600,help="Seconds of inactivity before fake IP is removed (default: 3600)")
+    p.add_argument("--expire",type=int,default=86400,help="Seconds of inactivity before fake IP is removed, active connections are kept (default: 86400)")
     p.add_argument("--proxy",default="127.4.4.4:53",help="Local Fake IP proxy listen address:port (default: 127.4.4.4:53)")
     p.add_argument("--warp",default="127.5.5.5:53",help="Local WARP proxy listen address:port (default: 127.5.5.5:53)")
     p.add_argument("--log",default="truncated,error",help="Log hooks to enable (default: +truncated,+error,-request,-reply,-recv,-send,-data)")
