@@ -1342,6 +1342,7 @@ aninet.app
 mywellness.com
 smlight.tech
 versus.com
+getsops.io
 
 # Сертификаты
 #letsencrypt.org
