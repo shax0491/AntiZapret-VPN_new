@@ -15,9 +15,12 @@ jobs:
 
       - name: Fetch current file list from upstream
         id: list
+        # без токена API GitHub считает лимит на общий IP раннера и отвечает 403
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 60 "https://api.github.com/repos/GubernievS/AntiZapret-VPN/contents/setup/root/antizapret/download" \
+          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 60 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/GubernievS/AntiZapret-VPN/contents/setup/root/antizapret/download" \
             | grep '"name"' | sed -E 's/.*"name": "(.*)",?/\1/' | grep -vx 'fastly-ips6.txt' > /tmp/upstream-files.txt
           cat /tmp/upstream-files.txt
 
