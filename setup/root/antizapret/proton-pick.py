@@ -596,17 +596,11 @@ def request_key(cfg: dict[str, str], body: dict) -> tuple[dict | None, str]:
         return None, f"сервер ключей недоступен ({e})"
 
 
-def alert(cfg: dict[str, str], text: str) -> None:
-    """Сообщение в Telegram через сервер ключей (как у proton-watch): смена сервера на ходу
-    раньше нигде не объявлялась, и сбой с самовосстановлением выглядел как «упал и сам встал»."""
-    if not cfg.get("REKEY_URL") or not cfg.get("REKEY_TOKEN"):
-        return
-    try:
-        req = urllib.request.Request(cfg["REKEY_URL"], data=json.dumps({"alert": text}, ensure_ascii=False).encode(),
-                                     headers={"Content-Type": "application/json", "X-Rekey-Token": cfg["REKEY_TOKEN"]})
-        urllib.request.urlopen(req, timeout=10).read()
-    except (OSError, ValueError):
-        pass
+def alert(iface: str, text: str) -> None:
+    """Событие для Telegram через watch-lib.sh: смена сервера на ходу раньше нигде не объявлялась,
+    и сбой с самовосстановлением выглядел как «упал и сам встал»."""
+    run(["bash", "-c", 'source "$1" && load_alert_conf && alert warn tunnel "$2" "$3"', "_",
+         os.path.join(os.path.dirname(os.path.realpath(__file__)), "watch-lib.sh"), iface, text])
 
 
 def confirm(cfg: dict[str, str], iface: str, ip: str, k: dict, ok: bool) -> None:
@@ -1134,7 +1128,7 @@ def main() -> int:
             st.setdefault("ifaces", {}).setdefault(iface, {}).update(last=res, last_t=time.strftime("%F %T"))
             log(f"{iface}: {res}")
             if not a.dry_run and res.startswith("текущим ключом переключён"):
-                alert(cfg, f"туннель {iface}: {res}; выходной IP изменился")
+                alert(iface, f"{res}; выходной IP изменился")
         st["bad_exits"] = {ip: t for ip, t in st.get("bad_exits", {}).items() if time.time() - t < BAD_EXIT_TTL}
         if not a.dry_run:
             save_state(st)

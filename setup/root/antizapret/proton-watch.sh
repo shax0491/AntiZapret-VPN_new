@@ -1,13 +1,13 @@
 #!/bin/bash
 # Сторож Proton/WARP-туннелей узла: раз в минуту рукопожатие и реальный выход через каждый интерфейс.
-# Сбой подтверждается повторной проверкой через 15 с и уходит сообщением в Telegram через управляющий сервер
-# (REKEY_URL/REKEY_TOKEN из /etc/proton-pick.conf), потом сообщение о восстановлении. Журнал: /var/log/proton-watch.log
-. /etc/proton-pick.conf
-[ -n "$REKEY_URL" ] && [ -n "$REKEY_TOKEN" ] || exit 0
+# Сбой подтверждается повторной проверкой через 15 с и уходит событием панели (watch-lib.sh), потом событие
+# о восстановлении. Журнал: /var/log/proton-watch.log
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
+# shellcheck source=watch-lib.sh
+source ./watch-lib.sh
+load_alert_conf
 LOG=/var/log/proton-watch.log; ST=/var/lib/proton-watch; HOST=$(hostname)
 mkdir -p $ST
-alert() { curl -s -m 10 -X POST -H "X-Rekey-Token: $REKEY_TOKEN" -H 'Content-Type: application/json' \
-  -d "{\"alert\":\"$1\"}" "$REKEY_URL" >/dev/null || true; }
 want() { # туннели, которые обязаны быть по setup: пропавший интерфейс - тоже сбой (пока antizapret запущен)
   systemctl is-active --quiet antizapret || return 0
   . /root/antizapret/setup
@@ -26,9 +26,9 @@ for i in $( { ip -br link | awk '$1 ~ /^(warp-|proton)/{print $1}'; (want); } | 
   echo "$(date '+%F %T') $HOST $i hs=${hs}s http=$code rx=$rx tx=$tx ok=$ok" >> $LOG
   f=$ST/$i.fail; n=$(cat $f 2>/dev/null || echo 0)
   if [ $ok = 0 ]; then n=$((n+1)); echo $n > $f
-    [ $n = 1 ] && alert "туннель $i не работает (handshake ${hs}s, http $code) - ведётся наблюдение proton-watch"
+    [ $n = 1 ] && alert crit tunnel "$i" "не работает: handshake ${hs} с, http $code (порог 240 с)"
   else
-    [ "$n" -ge 1 ] && alert "туннель $i снова работает"
+    [ "$n" -ge 1 ] && alert ok tunnel "$i" "handshake ${hs} с, http $code"
     echo 0 > $f
   fi
 done

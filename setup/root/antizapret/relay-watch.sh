@@ -37,7 +37,7 @@ for r in $RELAYS; do
 		loss=$(ip netns exec $NS ping -q -c 50 -i 0.2 -W 2 $GW | grep -oP '[0-9]+(?=(\.[0-9]+)?% packet loss)')
 		echo "$(date '+%F %T') $name потери=${loss:-100}%" | tee -a "$LOG"
 		loss=${loss:-100}
-		step "$name" $((loss >= LOSS_MAX)) "реле $name: потери $loss% по AWG3" "реле $name: снова в норме, потери $loss%"
+		step "$name" $((loss >= LOSS_MAX)) relay "реле $name, канал AWG3" "потери $loss% (порог $LOSS_MAX%)" "потери $loss% (порог $LOSS_MAX%)"
 	else
 		echo "$name: не удалось поднять проверочный туннель"; RC=1
 	fi
