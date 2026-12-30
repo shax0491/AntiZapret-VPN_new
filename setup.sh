@@ -1156,8 +1156,8 @@ elif [[ "$VPN_DNS" == '7' ]]; then
 	sed -i '/push "dhcp-option DNS 1\.1\.1\.1"/,+1c push "dhcp-option DNS 212.109.221.20"\npush "dhcp-option DNS 212.109.195.93"\npush "dhcp-option DNS 195.133.25.16"' /etc/openvpn/server/vpn*.conf
 	sed -i 's/1\.1\.1\.1, 1\.0\.0\.1/212.109.221.20, 212.109.195.93, 195.133.25.16/' /etc/wireguard/templates/vpn-client*.conf /etc/amneziawg/templates/vpn2-client.conf
 elif [[ "$VPN_DNS" == '8' || "$VPN_DNS" == '9' ]]; then
-	sed -i '/push "dhcp-option DNS 1\.1\.1\.1"/,+1c push "dhcp-option DNS 193.233.112.67"\npush "dhcp-option DNS 193.233.112.68"\npush "dhcp-option DNS 45.155.204.190"\npush "dhcp-option DNS 37.230.192.51"' /etc/openvpn/server/vpn*.conf
-	sed -i 's/1\.1\.1\.1, 1\.0\.0\.1/193.233.112.67, 193.233.112.68, 45.155.204.190, 37.230.192.51/' /etc/wireguard/templates/vpn-client*.conf /etc/amneziawg/templates/vpn2-client.conf
+	sed -i '/push "dhcp-option DNS 1\.1\.1\.1"/,+1c push "dhcp-option DNS 37.221.93.128"\npush "dhcp-option DNS 143.20.64.192"\npush "dhcp-option DNS 45.131.64.204"\npush "dhcp-option DNS 5.83.158.212"' /etc/openvpn/server/vpn*.conf
+	sed -i 's/1\.1\.1\.1, 1\.0\.0\.1/37.221.93.128, 143.20.64.192, 45.131.64.204, 5.83.158.212/' /etc/wireguard/templates/vpn-client*.conf /etc/amneziawg/templates/vpn2-client.conf
 fi
 
 if [[ "$ALTERNATIVE_FAKE_IP" == 'n' ]]; then
