@@ -271,6 +271,7 @@ while ip -6 rule del priority 10009 2>/dev/null; do :; done
 ip -6 route flush table 13337 2>/dev/null
 ip -6 route flush table 13338 2>/dev/null
 # WARP
+iptables -w -t nat -D POSTROUTING -s $IP.29.0.0/16 -m mark --mark 0x1f41 -o $DEFAULT_INTERFACE -j MASQUERADE
 iptables -w -t nat -D POSTROUTING -s $IP.29.0.0/16 -m mark --mark 0x2 -o $ANTIZAPRET_WARP_INTERFACE -j MASQUERADE
 iptables -w -t nat -D POSTROUTING -s $IP.29.0.0/16 -m mark --mark 0x2 -o $ANTIZAPRET_WARP_INTERFACE -j SNAT --to-source $ANTIZAPRET_WARP_IP
 iptables -w -t nat -D POSTROUTING -s $IP.28.0.0/16 -m mark --mark 0x2 -o $VPN_WARP_INTERFACE -j MASQUERADE

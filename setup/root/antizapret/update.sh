@@ -173,6 +173,9 @@ function download {
 		elif head -c 300 "$tmp_path" | grep -qiE '<html|<!doctype'; then
 			log "  ERROR: downloaded file looks like an HTML error page: $path"
 			ok=0
+		elif [[ "$path" == *.gz ]] && { ! gzip -t < "$tmp_path" 2>/dev/null || [[ "$(gzip -dc < "$tmp_path" | wc -c)" -eq 0 ]]; }; then
+			log "  ERROR: archive is broken or empty: $path"
+			ok=0
 		elif [[ "$path" == *.sh ]] && grep -q $'\r' "$tmp_path"; then
 			# Источники сами по себе (GitHub/jsDelivr) отдают чистый LF, но прежний сторонний
 			# CORS-прокси (убран, как у апстрима) наблюдался отдающим CRLF - молча ломает bash
@@ -188,7 +191,7 @@ function download {
 		# Все источники (прямой + зеркало + прокси) недоступны. Если на диске уже есть
 		# рабочая копия с прошлого успешного обновления - используем её и не валим весь
 		# апдейт из-за сетевой ошибки одного файла.
-		if [[ -s "$path" ]]; then
+		if [[ -s "${path%.gz}" ]]; then
 			log "  WARNING: all sources failed for $path, keeping previous cached copy"
 			return 1
 		fi
@@ -204,7 +207,8 @@ function download {
 	if [[ "$path" == *.sh ]]; then
 		chmod +x "$path"
 	elif [[ "$path" == *.gz ]]; then
-		gunzip -f "$path" || > "${path%.gz}"
+		gunzip -f "$path"
+		path="${path%.gz}"
 	fi
 	log "  OK: $path ($(wc -c < "$path") bytes)"
 	return 0

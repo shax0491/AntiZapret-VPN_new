@@ -864,6 +864,8 @@ nft list set ip antizapret direct &>/dev/null || nft add set ip antizapret direc
 nft add chain ip antizapret direct_hook '{ type filter hook prerouting priority 10 ; policy accept ; }'
 nft add rule ip antizapret direct_hook ip daddr @direct meta mark set 0x1f41
 ip rule add fwmark 0x1f41 lookup main priority 800 2>/dev/null || true
+# При ANTIZAPRET_WARP=1/2 NAT ниже ставится только на туннель, без этого правила прямой выход уходил с адресом клиента
+iptables -w -t nat -A POSTROUTING -s $IP.29.0.0/16 -m mark --mark 0x1f41 -o $DEFAULT_INTERFACE -j MASQUERADE
 # Fake-IPv6 (IPV6_MODE=c, только split-слои): карта mapping6 и DNAT fake->real, как mapping_hook у IPv4
 if [[ "$ENABLE_IPV6" == 'y' && "$IPV6_MODE" == 'c' ]]; then
 	nft add table ip6 antizapret
