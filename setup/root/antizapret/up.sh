@@ -288,42 +288,34 @@ fi
 # DNS через WARP. Клиентский DNS отвечает локальный kresd, а его запросы к внешним резолверам -
 # трафик самого сервера: правила "from $IP.29/$IP.28" и fwmark их не ловят, и они уходили с IP
 # сервера. kresd@1 (российские резолверы, ответы для RU-доменов) оставляем на IP сервера, а
-# kresd@2 (зарубежные: домены из proxy.rpz/warp.rpz через proxy.py и DNS полного VPN) выводим
-# в WARP: адрес источника = адрес WARP-интерфейса, правило "from <адрес>" ведёт в его таблицу.
-# Адрес берётся с поднятого интерфейса, поэтому смена провайдера (Proton/Cloudflare), ключей и
-# адреса из панели подхватывается тем же up.sh. По умолчанию выключено, как у апстрима (там
-# kresd всегда ходит с IP сервера); включить: ANTIZAPRET_WARP_DNS=y в setup или в панели.
-KRESD2_OUT_FILE=/etc/knot-resolver/outgoing2.lua
-KRESD2_WARP_IP=''
-KRESD2_WARP_TABLE=''
-# Через WARP пускаем только зарубежные наборы DNS (2 Cloudflare/Quad9/ControlD/UltraDNS, 4 Google,
-# 5 AdGuard): российские (1 MSK-IX/НСДИ/ТТК, 3 Яндекс, 6-8 Comss/GeoHide) с зарубежного
-# адреса WARP отвечают нестабильно или не отвечают вовсе
-case "$(grep -oP '^local dns2 = \K[0-9]+' /etc/knot-resolver/kresd.conf 2>/dev/null)" in
-	2|4|5)
-		if [[ "$ANTIZAPRET_WARP_DNS" == 'y' ]]; then
-			if [[ "$ANTIZAPRET_WARP" =~ ^[234]$ ]] && ip link show dev $ANTIZAPRET_WARP_INTERFACE &>/dev/null; then
-				KRESD2_WARP_IP="$(ip -4 -o addr show dev $ANTIZAPRET_WARP_INTERFACE | awk '{sub(/\/.*/, "", $4); print $4; exit}')"
-				KRESD2_WARP_TABLE=13335
-			elif [[ "$VPN_WARP" =~ ^[234]$ ]] && ip link show dev $VPN_WARP_INTERFACE &>/dev/null; then
-				KRESD2_WARP_IP="$(ip -4 -o addr show dev $VPN_WARP_INTERFACE | awk '{sub(/\/.*/, "", $4); print $4; exit}')"
-				KRESD2_WARP_TABLE=13336
-			fi
-		fi
-		;;
-esac
-if [[ -n "$KRESD2_WARP_IP" ]]; then
-	ip rule add from $KRESD2_WARP_IP lookup $KRESD2_WARP_TABLE priority 9990
-	echo "net.outgoing_v4('$KRESD2_WARP_IP')" > $KRESD2_OUT_FILE.tmp
-	chmod 644 $KRESD2_OUT_FILE.tmp
-	mv -f $KRESD2_OUT_FILE.tmp $KRESD2_OUT_FILE
-	echo "net.outgoing_v4('$KRESD2_WARP_IP')" | socat - /run/knot-resolver/control/2 &>/dev/null || true
-	# kresd@3 (Proxy DNS для proxy.py) читает тот же outgoing2.lua
-	echo "net.outgoing_v4('$KRESD2_WARP_IP')" | socat - /run/knot-resolver/control/3 &>/dev/null || true
-	echo "VPN DNS (kresd@2, kresd@3) via WARP: $KRESD2_WARP_IP, table $KRESD2_WARP_TABLE"
-else
-	rm -f $KRESD2_OUT_FILE
-fi
+# kresd@3 (зарубежные домены из proxy.rpz/warp.rpz через proxy.py) выводим через туннель AntiZapret,
+# а kresd@2 (DNS полного VPN) - только через туннель полного VPN: без него полный VPN выходит с IP
+# сервера, и его DNS обязан выходить там же, иначе CDN подбирает узел под чужой адрес.
+# Адрес источника = адрес интерфейса, правило "from <адрес>" ведёт в его таблицу. Адрес берётся с поднятого
+# интерфейса, поэтому смена провайдера (Proton/Cloudflare), ключей и адреса из панели подхватывается тем же up.sh.
+# По умолчанию выключено, как у апстрима; включить: ANTIZAPRET_WARP_DNS=y в setup или в панели.
+kresd_out() { # номер kresd, режим WARP слоя, интерфейс, таблица
+	local file=/etc/knot-resolver/outgoing$1.lua ip=''
+	if [[ "$ANTIZAPRET_WARP_DNS" == 'y' && "$2" =~ ^[234]$ ]] && ip link show dev "$3" &>/dev/null; then
+		# Только зарубежные наборы DNS (2 Cloudflare/Quad9/ControlD/UltraDNS, 4 Google, 5 AdGuard): российские (1 MSK-IX/НСДИ/ТТК,
+		# 3 Яндекс, 6-8 Comss/GeoHide) с зарубежного адреса WARP отвечают нестабильно или не отвечают вовсе
+		case "$(grep -oP '^local dns2 = \K[0-9]+' /etc/knot-resolver/kresd.conf 2>/dev/null)" in
+			2|4|5) ip="$(ip -4 -o addr show dev "$3" | awk '{sub(/\/.*/, "", $4); print $4; exit}')";;
+		esac
+	fi
+	if [[ -z "$ip" ]]; then
+		rm -f "$file"
+		return
+	fi
+	ip rule add from "$ip" lookup "$4" priority 9990 2>/dev/null || true
+	echo "net.outgoing_v4('$ip')" > "$file.tmp"
+	chmod 644 "$file.tmp"
+	mv -f "$file.tmp" "$file"
+	echo "net.outgoing_v4('$ip')" | socat - /run/knot-resolver/control/"$1" &>/dev/null || true
+	echo "DNS kresd@$1 via $3: $ip, table $4"
+}
+kresd_out 2 "$VPN_WARP" "$VPN_WARP_INTERFACE" 13336
+kresd_out 3 "$ANTIZAPRET_WARP" "$ANTIZAPRET_WARP_INTERFACE" 13335
 
 # WARP DNS
 DNS_WARP_INTERFACE=warp-dns

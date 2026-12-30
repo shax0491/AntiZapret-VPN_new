@@ -100,12 +100,36 @@ disarm_all(){
   done
 }
 
+# VPN_WARP=1 в setup: полный VPN выходит с IP узла, поэтому его подсети guard пропускает. Монитор сверяет это каждые 30 с,
+# и переключение VPN_WARP в панели подхватывается само. shortcut: только IPv4, IPv6 полного VPN остаётся под guard
+sync_full_vpn(){
+  [ "$APPLY" = 1 ] || return 0
+  local setup="${AZ_SETUP:-/root/antizapret/setup}" warp ip=10 net x
+  warp="$(sed -n 's/^VPN_WARP=//p' "$setup" 2>/dev/null)"
+  [ -n "$warp" ] || return 0   # setup нет или он переписывается: ничего не менять
+  if grep -q '^ALTERNATIVE_CLIENT_IP=y' "$setup"; then ip="$(sed -n 's/^CLIENT_IP=//p' "$setup")"; ip="${ip:-172}"; fi
+  for net in "$ip.28.0.0/16" 10.9.1.0/24; do
+    for x in "mangle $MCHAIN" "filter $CHAIN"; do
+      # shellcheck disable=SC2086
+      set -- $x
+      iptables -w -t "$1" -S "$2" >/dev/null 2>&1 || continue
+      if [ "$warp" = 1 ]; then
+        # первым в цепочке: RETURN обязан стоять до MARK и DROP
+        iptables -w -t "$1" -C "$2" -s "$net" -j RETURN 2>/dev/null || iptables -w -t "$1" -I "$2" 1 -s "$net" -j RETURN
+      else
+        while iptables -w -t "$1" -D "$2" -s "$net" -j RETURN 2>/dev/null; do :; done
+      fi
+    done
+  done
+}
+
 # Идемпотентно возвращает базовые policy-правила (их стирает `networkctl reconfigure`/`netplan apply`, если networkd
 # управляет «чужими» правилами). BASE_RULES: строки "-4|oif proton lookup 51820 priority 1000" (семейство|аргументы ip rule add).
 # `ip rule add` на дубликат возвращает EEXIST — это и есть идемпотентность. Правило самого guard добавляется всегда.
 ensure_rules(){
   [ "$APPLY" = 1 ] || return 0
   local r fam args f err
+  sync_full_vpn
   while IFS= read -r r; do
     [ -n "$r" ] || continue
     fam="${r%%|*}"; args="${r#*|}"

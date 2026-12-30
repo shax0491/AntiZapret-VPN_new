@@ -54,8 +54,8 @@ else
 	HOSTS='image.tmdb.org'
 fi
 
-# Адрес, с которого kresd@2 ходит в WARP (up.sh пишет его в outgoing2.lua)
-WARP_SRC="$(grep -oE "[0-9]+(\.[0-9]+){3}" /etc/knot-resolver/outgoing2.lua 2>/dev/null | head -1)"
+# Адрес, с которого kresd@3 (домены AntiZapret) ходит в WARP (up.sh пишет его в outgoing3.lua)
+WARP_SRC="$(grep -oE "[0-9]+(\.[0-9]+){3}" /etc/knot-resolver/outgoing3.lua 2>/dev/null | head -1)"
 
 a_records() { # resolver [source]
 	dig +short +time=3 +tries=1 ${2:+-b "$2"} @"$1" "$HOST" A 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$'

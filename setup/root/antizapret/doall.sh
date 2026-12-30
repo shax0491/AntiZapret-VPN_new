@@ -22,6 +22,11 @@ if [[ -f proton-pick.py ]] && compgen -G '/etc/wireguard/warp-*.conf' >/dev/null
 else
 	systemctl disable --now proton-pick.timer proton-watch.timer &>/dev/null || true
 fi
+# Сторожа: диск, сертификаты, kresd (node-watch) и потери через реле (relay-watch, если есть /etc/relay-watch.conf)
+if grep -qs '^REKEY_URL=.' /etc/proton-pick.conf /etc/az-watch.conf; then
+	systemctl enable --now node-watch.timer &>/dev/null || true
+	[[ -f /etc/relay-watch.conf ]] && { systemctl enable --now relay-watch.timer &>/dev/null || true; }
+fi
 ./custom-doall.sh "$@" || true
 # Проверка NAT и маршрутов: только предупреждения, обновление не прерывает
 [[ -x az-check.sh ]] && { ./az-check.sh || true; }

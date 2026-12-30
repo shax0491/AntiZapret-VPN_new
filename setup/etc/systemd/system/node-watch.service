@@ -1,0 +1,7 @@
+[Unit]
+Description=Node watchdog: disk, certificates, kresd (node-watch.sh)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /root/antizapret/node-watch.sh
+TimeoutStartSec=50

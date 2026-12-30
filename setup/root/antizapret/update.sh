@@ -57,6 +57,14 @@ CDN_PIN_PATH=cdn-pin.sh
 AZ_CHECK_LINK=$FORK_BASE/az-check.sh
 AZ_CHECK_PATH=az-check.sh
 
+# Сторожа узла и реле (таймеры включает doall.sh)
+WATCH_LIB_LINK=$FORK_BASE/watch-lib.sh
+WATCH_LIB_PATH=watch-lib.sh
+NODE_WATCH_LINK=$FORK_BASE/node-watch.sh
+NODE_WATCH_PATH=node-watch.sh
+RELAY_WATCH_LINK=$FORK_BASE/relay-watch.sh
+RELAY_WATCH_PATH=relay-watch.sh
+
 # Автоподбор сервера Proton VPN (таймер ставит doall.sh)
 PROTON_PICK_LINK=$FORK_BASE/proton-pick.py
 PROTON_PICK_PATH=proton-pick.py
@@ -236,6 +244,9 @@ download $WARP_RPZ_PATH $WARP_RPZ_LINK y || true
 download $IP6LIST_PATH $IP6LIST_LINK y || true
 download $CDN_PIN_PATH $CDN_PIN_LINK y || true
 download $AZ_CHECK_PATH $AZ_CHECK_LINK || true
+download $WATCH_LIB_PATH $WATCH_LIB_LINK || true
+download $NODE_WATCH_PATH $NODE_WATCH_LINK || true
+download $RELAY_WATCH_PATH $RELAY_WATCH_LINK || true
 download $PROTON_PICK_PATH $PROTON_PICK_LINK y || true
 download $DOALL_PATH $DOALL_LINK y || true
 

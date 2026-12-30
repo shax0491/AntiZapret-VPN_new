@@ -1,0 +1,9 @@
+[Unit]
+Description=Packet loss via ru2/ru3 relays (relay-watch.sh)
+After=antizapret.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /root/antizapret/relay-watch.sh
+TimeoutStartSec=120
+Nice=10

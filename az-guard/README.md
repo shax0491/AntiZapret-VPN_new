@@ -16,6 +16,8 @@
 | `90-az-foreign-rules.networkd.conf` | drop-in networkd: не трогать чужие `ip rule` |
 | `azr1.conf.example` | `wg-quick`-конфиг исходящего реверс-туннеля |
 
+**Исключение: полный VPN.** При `VPN_WARP=1` в `/root/antizapret/setup` подсети `10.28.0.0/16` и `10.9.1.0/24` выходят с IP узла, guard их пропускает (`sync_full_vpn`). При `VPN_WARP=2` они снова под guard. Монитор сверяет это каждые 30 с.
+
 ## Как устроен guard
 1. `mangle/PREROUTING` цепочка `AZ_EGRESS_MARK`: пакеты с клиентских интерфейсов слоёв получают mark `0x1f40` (исключения: входной IP ноды и клиент<->клиент).
 2. `ip rule fwmark 0x1f40 lookup 100`, **приоритет 900** (НЕ 1000: на 1000 живёт `oif proton lookup 51820` из PostUp wg-quick; guard при откате удаляет все правила своего приоритета). Таблица 100: egress-маршруты `metric 100*i`, `blackhole default metric 2000`; мёртвый egress монитор переносит на metric 5000 (за blackhole).

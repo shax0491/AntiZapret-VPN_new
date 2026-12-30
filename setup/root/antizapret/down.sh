@@ -66,7 +66,7 @@ fi
 # DNS через WARP (см. up.sh): kresd@2 возвращаем на адрес сервера, пока туннели снимаются -
 # иначе он продолжал бы привязываться к адресу WARP, которого скоро не будет на интерфейсе
 while ip rule del priority 9990 2>/dev/null; do :; done
-rm -f /etc/knot-resolver/outgoing2.lua
+rm -f /etc/knot-resolver/outgoing2.lua /etc/knot-resolver/outgoing3.lua
 echo "net.outgoing_v4(nil)" | socat - /run/knot-resolver/control/2 &>/dev/null || true
 echo "net.outgoing_v4(nil)" | socat - /run/knot-resolver/control/3 &>/dev/null || true
 

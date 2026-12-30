@@ -110,6 +110,7 @@ apply_family ip6tables 6
 apply_routes -4
 [ "$HAS_IPV6" = 1 ] && apply_routes -6 || true
 
+[ "$MODE" = apply ] && sync_full_vpn   # в --boot это делает ensure_rules
 [ "$MODE" = dry ] || "$DIR/az-direct-ips.sh" || true   # наши адреса напрямую (после основных правил)
 case "$MODE" in
   apply) echo "[PASS] applied; ROLLBACK ARMED (300s). Проверь az-audit.sh, затем: $0 --commit"; ;;
