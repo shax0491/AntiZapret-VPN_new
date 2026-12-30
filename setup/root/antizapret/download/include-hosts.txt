@@ -1343,6 +1343,8 @@ mywellness.com
 smlight.tech
 versus.com
 getsops.io
+gearboxsoftware.com
+ravagemusic.xyz
 
 # Сертификаты
 #letsencrypt.org
