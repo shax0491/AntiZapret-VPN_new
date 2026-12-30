@@ -753,12 +753,12 @@ fi
 for src in 10.9.0.0/24 $IP.29.0.0/16; do
 	iptables -w -C FORWARD -s $src -p udp --dport 443 -j REJECT --reject-with icmp-port-unreachable 2>/dev/null || iptables -w -I FORWARD 2 -s $src -p udp --dport 443 -j REJECT --reject-with icmp-port-unreachable
 done
-# MSS 1240 для IPv4-клиентов туннелей (AWG с MTU 1280, Proton/WARP 1280): SYN клиента (-s) и SYN-ACK к клиенту (-d), в том числе
+# MSS по MTU Proton/WARP для IPv4-клиентов туннелей (AWG с MTU 1280 дополнительно режет clamp-mss-to-pmtu): SYN клиента (-s) и SYN-ACK к клиенту (-d), в том числе
 # для TCP, терминируемого локально (xray-az: OUTPUT), который в FORWARD не попадает
 for net in 10.9.0.0/16 $IP.28.0.0/15 $IP.29.0.0/16; do
-	iptables -w -t mangle -C FORWARD -s $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 2>/dev/null || iptables -w -t mangle -A FORWARD -s $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
-	iptables -w -t mangle -C FORWARD -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 2>/dev/null || iptables -w -t mangle -A FORWARD -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
-	iptables -w -t mangle -C OUTPUT -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 2>/dev/null || iptables -w -t mangle -A OUTPUT -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
+	iptables -w -t mangle -C FORWARD -s $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $WARP_MSS 2>/dev/null || iptables -w -t mangle -A FORWARD -s $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $WARP_MSS
+	iptables -w -t mangle -C FORWARD -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $WARP_MSS 2>/dev/null || iptables -w -t mangle -A FORWARD -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $WARP_MSS
+	iptables -w -t mangle -C OUTPUT -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $WARP_MSS 2>/dev/null || iptables -w -t mangle -A OUTPUT -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $WARP_MSS
 done
 
 # Очередь fq (net.core.default_qdisc=fq) пропускает не больше flow_limit=100 пакетов на поток.
@@ -857,11 +857,12 @@ nft add chain ip antizapret mapping_hook '{ type nat hook prerouting priority -5
 nft add rule ip antizapret mapping_hook ip saddr $IP.28.0.0/15 ip daddr $FAKE_IP.0.0/15 dnat to ip daddr map @mapping
 nft add chain ip antizapret warp_hook '{ type filter hook prerouting priority -150 ; policy accept ; }'
 nft add rule ip antizapret warp_hook ip saddr $IP.28.0.0/15 ip daddr $FAKE_IP.0.0/15 ip daddr @warp meta mark set 0x2
-# config/include-direct-hosts.txt: реальные IPv4 этих доменов (их кладёт proxy.py) выходят с нативного IP узла, мимо Proton/WARP.
+# config/include-direct-hosts.txt: у этих доменов свои фиктивные адреса (их кладёт proxy.py), и по ним трафик выходит с нативного
+# IP узла, мимо Proton/WARP. Другие сайты на том же реальном IP (Cloudflare) остаются в туннеле: у них другой фиктивный адрес.
 # Метка 0x1f41 ставится ПОСЛЕ DNAT (priority 10) и перекрывает метку egress-guard 0x1f40; правило 800 отправляет её в main
-nft list set ip antizapret direct &>/dev/null || nft add set ip antizapret direct '{ type ipv4_addr ; flags timeout ; size 65536 ; }'
+nft list set ip antizapret direct &>/dev/null || nft add set ip antizapret direct '{ type ipv4_addr ; size 131072 ; }'
 nft add chain ip antizapret direct_hook '{ type filter hook prerouting priority 10 ; policy accept ; }'
-nft add rule ip antizapret direct_hook ip daddr @direct meta mark set 0x1f41
+nft add rule ip antizapret direct_hook ct direction original ct original ip daddr @direct meta mark set 0x1f41
 ip rule add fwmark 0x1f41 lookup main priority 800 2>/dev/null || true
 # При ANTIZAPRET_WARP=1/2 NAT ниже ставится только на туннель, без этого правила прямой выход уходил с адресом клиента
 iptables -w -t nat -A POSTROUTING -s $IP.29.0.0/16 -m mark --mark 0x1f41 -o $DEFAULT_INTERFACE -j MASQUERADE

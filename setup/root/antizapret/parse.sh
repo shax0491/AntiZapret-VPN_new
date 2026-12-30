@@ -1,6 +1,7 @@
 #!/bin/bash
 set -e
 export LC_ALL=C
+umask 022 # списки читает kresd (пользователь knot-resolver): при umask 077 он не запустится
 shopt -s nullglob
 
 ###
@@ -312,23 +313,30 @@ if [[ -z "$1" || "$1" == 'host' || "$1" == 'hosts' || "$1" == 'noclear' || "$1" 
 	echo "$(wc -l < result/include-adblock-hosts.txt) - include-adblock-hosts.txt"
 	echo "$(wc -l < result/exclude-adblock-hosts.txt) - exclude-adblock-hosts.txt"
 
+	# В .rpz домен записан одной строкой *.домен: kresd.conf (функция rpz) применяет её и к самому домену
+	# Прежняя kresd.conf (doall.sh её не обновляет) так не умеет: для неё возвращаем вторую строку, без маски
+	pairs_for_old_kresd() {
+		grep -qs '^local function rpz(' /etc/knot-resolver/kresd.conf || sed -i '/^\*\.[^ ]/{p; s/^\*\.//}' "$1"
+	}
 	echo -e '$TTL 10800\n@ SOA . . (1 1 1 1 10800)' > temp/deny.rpz
 	echo -e '$TTL 10800\n@ SOA . . (1 1 1 1 10800)' > temp/deny2.rpz
 
 	if [[ "$ANTIZAPRET_ADBLOCK" == 'y' ]]; then
-		sed 's/$/ CNAME ./; p; s/^/*./' result/include-adblock-hosts.txt >> temp/deny.rpz
-		sed 's/$/ CNAME rpz-passthru./; p; s/^/*./' result/exclude-adblock-hosts.txt >> temp/deny.rpz
+		sed 's/.*/*.& CNAME ./' result/include-adblock-hosts.txt >> temp/deny.rpz
+		sed 's/.*/*.& CNAME rpz-passthru./' result/exclude-adblock-hosts.txt >> temp/deny.rpz
 	fi
 	sed 's/\r//g; /^;/d; /^$/d' download/*deny-rpz.txt config/*deny-rpz.txt >> temp/deny.rpz
 	# upstream deny-rpz зануляет cloudflare.com и www.cloudflare.com: сайт и API Cloudflare недоступны клиентам
 	sed -i '/^cloudflare\.com CNAME \.$/d; /^www\.cloudflare\.com CNAME \.$/d' temp/deny.rpz
+	pairs_for_old_kresd temp/deny.rpz
 	cp temp/deny.rpz result/deny.rpz
 
 	if [[ "$VPN_ADBLOCK" == 'y' ]]; then
-		sed 's/$/ CNAME ./; p; s/^/*./' result/include-adblock-hosts.txt >> temp/deny2.rpz
-		sed 's/$/ CNAME rpz-passthru./; p; s/^/*./' result/exclude-adblock-hosts.txt >> temp/deny2.rpz
+		sed 's/.*/*.& CNAME ./' result/include-adblock-hosts.txt >> temp/deny2.rpz
+		sed 's/.*/*.& CNAME rpz-passthru./' result/exclude-adblock-hosts.txt >> temp/deny2.rpz
 	fi
 	sed 's/\r//g; /^;/d; /^$/d' download/*deny2-rpz.txt config/*deny2-rpz.txt >> temp/deny2.rpz
+	pairs_for_old_kresd temp/deny2.rpz
 	cp temp/deny2.rpz result/deny2.rpz
 
 	if [[ -f result/deny.rpz ]] && ! diff -q result/deny.rpz /etc/knot-resolver/deny.rpz; then
@@ -367,16 +375,16 @@ if [[ -z "$1" || "$1" == 'host' || "$1" == 'hosts' || "$1" == 'noclear' || "$1" 
 	sed -E 's/[\r[:space:]]+//g; /^[[:punct:]]/d; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' config/include-direct-hosts.txt | sort -u > result/include-direct-hosts.txt
 	chmod 644 result/include-direct-hosts.txt
 
-	# nice/ionice: обработка ~3.3М строк из download/*domain.txt через sed+idn
-	# даёт кратковременный (~4 сек), но заметный пик CPU на обоих ядрах разом
-	# (sed и idn грузят каждый своё ядро параллельно через пайп). На слабых VPS
-	# это может конкурировать с другими процессами за CPU/IO в момент старта
-	# antizapret.service - понижаем приоритет, чтобы не мешать остальной системе.
-	# Результат не меняется, меняется только скорость/приоритет выполнения.
-	[[ -n "$(compgen -G 'download/*domain.txt')" ]] && \
-	nice -n 19 ionice -c3 sed -n 's/^[[:punct:]]\+//; s/[[:punct:]]\+$//; /\./{s/.*/\L&/; /^[а-яa-z0-9.-]\+$/p}' download/*domain.txt \
-	| awk -F. '{for (i = 1; i <= NF; i++) if (length($i) > 63) next; print}' \
-	| CHARSET=UTF-8 nice -n 19 ionice -c3 idn --no-tld >> temp/include-hosts.txt
+	# ~3.3М строк из download/*domain.txt. Через idn идут только строки не из ASCII (кириллица): прогон всех строк
+	# занимал на слабом узле две минуты. nice/ionice - чтобы не мешать остальной системе в момент старта antizapret.service
+	hosts_filter() {
+		nice -n 19 ionice -c3 sed -n 's/^[[:punct:]]\+//; s/[[:punct:]]\+$//; /\./{s/.*/\L&/; /^[а-яa-z0-9.-]\+$/p}' \
+		| awk -F. '{for (i = 1; i <= NF; i++) if (length($i) > 63) next; print}'
+	}
+	if [[ -n "$(compgen -G 'download/*domain.txt')" ]]; then
+		{ grep -hv '[^ -~]' download/*domain.txt || true; } | nice -n 19 ionice -c3 sort -u | hosts_filter >> temp/include-hosts.txt
+		{ grep -h '[^ -~]' download/*domain.txt || true; } | hosts_filter | CHARSET=UTF-8 idn --no-tld >> temp/include-hosts.txt
+	fi
 
 	if [[ "$CLEAR_HOSTS" == 'y' ]]; then
 		grep -Evi '[ck]a+[szc3]+[iley1]+n+[0-9o]|[vw][uy]+[l1]+[kc]a+n|[vw]a+[vw]+a+d+a|x-*bet|most-*bet|leon-*bet|rio-*bet|mel-*bet|ramen-*bet|marathon-*bet|max-*bet|bet-*win|gg-*bet|spin-*bet|banzai-*bet|1iks-*bet|x-*slot|sloto-*zal|max-*slot|bk-*leon|gold-*fishka|play-*fortuna|dragon-*money|poker-*dom|1-*win|crypto-*bos|free-*spin|fair-*spin|no-*deposit|igrovye|avtomaty|bookmaker|slottica|sykaaa|admiral-*x|x-*admiral|pin-*up|pari-*match|betting|partypoker|jackpot|bonus|azino[0-9-]|888-*starz|zooma[0-9-]|zenit-*bet|eldorado|slots|vodka[0-9-]|new-?retro|platinum|igrat|flagman|arkada|diplom|attestat|kupit|pra[vw]a|svidetelstv[ao]|armada|spra[vw]k[ai]|black-*sprut|zooma|^1[^0-9]{5}\.' temp/include-hosts.txt | sort -u > temp/include-hosts2.txt
@@ -419,13 +427,15 @@ if [[ -z "$1" || "$1" == 'host' || "$1" == 'hosts' || "$1" == 'noclear' || "$1" 
 	echo "$(wc -l < result/exclude-warp-hosts.txt) - exclude-warp-hosts.txt"
 
 	echo -e '$TTL 10800\n@ SOA . . (1 1 1 1 10800)' > temp/proxy.rpz
-	sed '/^\.$/ s/.*/*. CNAME ./; t; s/$/ CNAME ./; p; s/^/*./' result/include-hosts.txt >> temp/proxy.rpz
-	sed '/^\.$/ s/.*/*. CNAME rpz-passthru./; t; s/$/ CNAME rpz-passthru./; p; s/^/*./' result/exclude-hosts.txt >> temp/proxy.rpz
+	sed 's/^\.$//; s/.*/*.& CNAME ./' result/include-hosts.txt >> temp/proxy.rpz
+	sed 's/^\.$//; s/.*/*.& CNAME rpz-passthru./' result/exclude-hosts.txt >> temp/proxy.rpz
 	sed 's/\r//g; /^;/d; /^$/d' config/*proxy-rpz.txt >> temp/proxy.rpz
+	pairs_for_old_kresd temp/proxy.rpz
 	cp temp/proxy.rpz result/proxy.rpz
 	# noaaaa.rpz: те же исключения, что passthru в proxy.rpz - kresd@1 по ним в режимах b/c отдаёт пустой AAAA
 	printf '%s\n' '$TTL 10800' '@ SOA . . (1 1 1 1 10800)' > result/noaaaa.rpz
-	sed '/^\.$/ s/.*/*. CNAME ./; t; s/$/ CNAME ./; p; s/^/*./' result/exclude-hosts.txt >> result/noaaaa.rpz
+	sed 's/^\.$//; s/.*/*.& CNAME ./' result/exclude-hosts.txt >> result/noaaaa.rpz
+	pairs_for_old_kresd result/noaaaa.rpz
 	cp -f result/noaaaa.rpz /etc/knot-resolver/noaaaa.rpz.tmp && mv -f /etc/knot-resolver/noaaaa.rpz.tmp /etc/knot-resolver/noaaaa.rpz
 
 	if [[ -f result/proxy.rpz ]] && ! diff -q result/proxy.rpz /etc/knot-resolver/proxy.rpz; then

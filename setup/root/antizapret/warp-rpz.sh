@@ -21,17 +21,17 @@ if [[ "$ANTIZAPRET_WARP" == '3' ]]; then
 else
 	echo -e '$TTL 10800\n@ SOA . . (1 1 1 1 10800)' > "$tmp"
 fi
-sed '/^\.$/ s/.*/*. CNAME ./; t; s/$/ CNAME ./; p; s/^/*./' result/include-warp-hosts.txt >> "$tmp"
+sed 's/^\.$//; s/.*/*.& CNAME ./' result/include-warp-hosts.txt >> "$tmp"
 # Исключённый домен, который есть в списке WARP, просто убираем из warp.rpz: дальше его ловит proxy.rpz и он остаётся
 # в AntiZapret (rpz-passthru увёл бы его мимо AntiZapret). passthru нужен только остальным, например поддоменам под "*."
-sed 's/$/ CNAME ./' result/exclude-warp-hosts.txt | { grep -F -x -f - "$tmp" || true; } | sed 's/ CNAME \.$//' > "$tmp.both"
+sed 's/.*/*.& CNAME ./' result/exclude-warp-hosts.txt | { grep -F -x -f - "$tmp" || true; } | sed 's/^\*\.//; s/ CNAME \.$//' > "$tmp.both"
 if [[ -s "$tmp.both" ]]; then
 	sed 's/$/ CNAME ./; p; s/^/*./' "$tmp.both" > "$tmp.x"
 	grep -v -F -x -f "$tmp.x" "$tmp" > "$tmp.f" || true
 	mv -f "$tmp.f" "$tmp"
 	rm -f "$tmp.x"
 fi
-{ grep -v -F -x -f "$tmp.both" result/exclude-warp-hosts.txt || true; } | sed '/^\.$/ s/.*/*. CNAME rpz-passthru./; t; s/$/ CNAME rpz-passthru./; p; s/^/*./' >> "$tmp"
+{ grep -v -F -x -f "$tmp.both" result/exclude-warp-hosts.txt || true; } | sed 's/^\.$//; s/.*/*.& CNAME rpz-passthru./' >> "$tmp"
 rm -f "$tmp.both"
 # домены из include-direct-hosts идут с нативного IP узла: убираем их из warp.rpz (в режиме 3 туда копируется вся proxy.rpz).
 # rpz-passthru здесь нельзя: kresd применяет warp.rpz первым, PASS обошёл бы и proxy.rpz (домен ушёл бы мимо AntiZapret)
@@ -42,6 +42,8 @@ if [[ -s result/include-direct-hosts.txt ]]; then
 	rm -f "$tmp.direct"
 fi
 sed 's/\r//g; /^;/d; /^$/d' config/*warp-rpz.txt >> "$tmp"
+# прежняя kresd.conf не применяет строку *.домен к самому домену (см. parse.sh)
+grep -qs '^local function rpz(' /etc/knot-resolver/kresd.conf || sed -i '/^\*\.[^ ]/{p; s/^\*\.//}' "$tmp"
 cp "$tmp" result/warp.rpz
 chmod 644 result/warp.rpz
 

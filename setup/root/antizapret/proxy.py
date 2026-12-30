@@ -16,7 +16,7 @@ class ProxyResolver(BaseResolver):
         if mapping.returncode:
             subprocess.run(["/usr/sbin/nft","add","table","ip","antizapret"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False,env=self._env)
             subprocess.run(["/usr/sbin/nft","add","map","ip","antizapret","mapping","{","type","ipv4_addr",":","ipv4_addr",";","size","131072",";","}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
-        subprocess.run(["/usr/sbin/nft","add","set","ip","antizapret","direct","{","type","ipv4_addr",";","flags","timeout",";","size","65536",";","}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False,env=self._env)
+        subprocess.run(["/usr/sbin/nft","add","set","ip","antizapret","direct","{","type","ipv4_addr",";","size","131072",";","}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False,env=self._env)
         self._direct=set()
         self._direct_ts=0
         self._direct_mtime=0
@@ -27,13 +27,15 @@ class ProxyResolver(BaseResolver):
             subprocess.run(["/usr/sbin/nft","add","set","ip","antizapret","warp","{","type","ipv4_addr",";","size","131072",";","}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
         else:
             warp_ips.update(re.findall(r"\d+\.\d+\.\d+\.\d+",warp.stdout))
+        direct_ips=set(re.findall(r"\d+\.\d+\.\d+\.\d+",self.nft("list","set","ip","antizapret","direct")))
         now=time.time()
         for fake_ip,real_ip in re.findall(r"(\d+\.\d+\.\d+\.\d+)\s*:\s*(\d+\.\d+\.\d+\.\d+)",mapping.stdout):
-            if not self.mapping_ip(real_ip,fake_ip,now,fake_ip in warp_ips):
+            if not self.mapping_ip(real_ip,fake_ip,now,"direct" if fake_ip in direct_ips else "warp" if fake_ip in warp_ips else None):
                 print("Restarting: Invalid loaded fake IP mapping")
                 try:
                     subprocess.run(["/usr/sbin/nft","flush","map","ip","antizapret","mapping"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
                     subprocess.run(["/usr/sbin/nft","flush","set","ip","antizapret","warp"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
+                    subprocess.run(["/usr/sbin/nft","flush","set","ip","antizapret","direct"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
                 finally:
                     os._exit(1)
         print(f"Loaded: {len(self.ip_map)} fake IPs")
@@ -46,9 +48,13 @@ class ProxyResolver(BaseResolver):
         # Start thread for expire fake IP mapping
         threading.Thread(target=self.expire_mapping_worker,daemon=True).start()
 
-    def get_fake_ip(self,real_ip,now,warp):
+    def nft(self,*args):
+        return subprocess.run(["/usr/sbin/nft",*args],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,env=self._env).stdout
+
+    def get_fake_ip(self,real_ip,now,kind):
+        """kind - набор nft, в который попадает фиктивный адрес: warp, direct или None (обычный домен)."""
         with self.lock:
-            entry=self.ip_map.get((real_ip,warp))
+            entry=self.ip_map.get((real_ip,kind))
             if entry:
                 entry["used"]=now
                 return entry["fake_ip"]
@@ -56,33 +62,33 @@ class ProxyResolver(BaseResolver):
                 print("Error: No fake IP left in IP pool")
                 return None
             fake_ip=self.ip_pool.pop()
-            self.ip_map[(real_ip,warp)]={"fake_ip": fake_ip,"used": now}
+            self.ip_map[(real_ip,kind)]={"fake_ip": fake_ip,"used": now}
         try:
-            if warp:
-                subprocess.run(["/usr/sbin/nft","add","element","ip","antizapret","warp","{",fake_ip,"}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
+            if kind:
+                subprocess.run(["/usr/sbin/nft","add","element","ip","antizapret",kind,"{",fake_ip,"}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
             subprocess.run(["/usr/sbin/nft","add","element","ip","antizapret","mapping","{",fake_ip,":",real_ip,"}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
         except Exception as e:
-            print(f"Error: {e} (real_ip={real_ip} fake_ip={fake_ip} warp={warp})")
+            print(f"Error: {e} (real_ip={real_ip} fake_ip={fake_ip} kind={kind})")
             with self.lock:
-                del self.ip_map[(real_ip,warp)]
+                del self.ip_map[(real_ip,kind)]
                 self.ip_pool.add(fake_ip)
-            if warp:
-                subprocess.run(["/usr/sbin/nft","delete","element","ip","antizapret","warp","{",fake_ip,"}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False,env=self._env)
+            if kind:
+                subprocess.run(["/usr/sbin/nft","delete","element","ip","antizapret",kind,"{",fake_ip,"}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False,env=self._env)
             subprocess.run(["/usr/sbin/nft","delete","element","ip","antizapret","mapping","{",fake_ip,"}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False,env=self._env)
             return None
-        #print(f"Mapping: {fake_ip} to {real_ip} warp={warp}")
+        #print(f"Mapping: {fake_ip} to {real_ip} kind={kind}")
         return fake_ip
 
-    def mapping_ip(self,real_ip,fake_ip,now,warp):
-        if self.ip_map.get((real_ip,warp)):
+    def mapping_ip(self,real_ip,fake_ip,now,kind):
+        if self.ip_map.get((real_ip,kind)):
             print(f"Error: Real IP {real_ip} already mapped")
             return False
         if fake_ip not in self.ip_pool:
             print(f"Error: Fake IP {fake_ip} not in IP pool")
             return False
         self.ip_pool.discard(fake_ip)
-        self.ip_map[(real_ip,warp)]={"fake_ip": fake_ip,"used": now}
-        #print(f"Mapping: {fake_ip} to {real_ip} warp={warp}")
+        self.ip_map[(real_ip,kind)]={"fake_ip": fake_ip,"used": now}
+        #print(f"Mapping: {fake_ip} to {real_ip} kind={kind}")
         return True
 
     def expire_mapping_worker(self):
@@ -96,6 +102,7 @@ class ProxyResolver(BaseResolver):
                 try:
                     subprocess.run(["/usr/sbin/nft","flush","map","ip","antizapret","mapping"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
                     subprocess.run(["/usr/sbin/nft","flush","set","ip","antizapret","warp"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
+                    subprocess.run(["/usr/sbin/nft","flush","set","ip","antizapret","direct"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
                 finally:
                     os._exit(2)
 
@@ -115,22 +122,23 @@ class ProxyResolver(BaseResolver):
         with self.lock:
             now=time.time()
             expired=[]
-            warp_ips=[]
+            kind_ips={"warp": [],"direct": []}
             mapping_ips=[]
-            for (real_ip,warp),entry in self.ip_map.items():
+            for (real_ip,kind),entry in self.ip_map.items():
                 if now - entry["used"] > self.expire and entry["fake_ip"] not in active:
-                    expired.append((real_ip,warp,entry["fake_ip"]))
-            for real_ip,warp,fake_ip in expired:
+                    expired.append((real_ip,kind,entry["fake_ip"]))
+            for real_ip,kind,fake_ip in expired:
                 self.ip_pool.add(fake_ip)
-                del self.ip_map[(real_ip,warp)]
-                if warp:
-                    warp_ips.append(fake_ip)
+                del self.ip_map[(real_ip,kind)]
+                if kind:
+                    kind_ips[kind].append(fake_ip)
                 mapping_ips.append(fake_ip)
-                #print(f"Unmapping: {fake_ip} to {real_ip} warp={warp}")
+                #print(f"Unmapping: {fake_ip} to {real_ip} kind={kind}")
         if expired:
             rules=[]
-            if warp_ips:
-                rules.append("delete element ip antizapret warp { "+", ".join(warp_ips)+" }")
+            for kind,ips in kind_ips.items():
+                if ips:
+                    rules.append("delete element ip antizapret "+kind+" { "+", ".join(ips)+" }")
             rules.append("delete element ip antizapret mapping { "+", ".join(mapping_ips)+" }")
             subprocess.run(["/usr/sbin/nft","-f","-"],input="\n".join(rules).encode(),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,env=self._env)
             print(f"Expired: {len(expired)} fake IPs")
@@ -159,12 +167,8 @@ class ProxyResolver(BaseResolver):
             _,_,name=name.partition(".")
         return False
 
-    def add_direct(self,real_ip):
-        subprocess.run(["/usr/sbin/nft","add","element","ip","antizapret","direct","{",real_ip,"timeout","3h","}"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False,env=self._env)
-
     def resolve(self,request,handler):
-        warp=handler.server.warp
-        direct=self.is_direct(str(request.q.qname))
+        kind="direct" if self.is_direct(str(request.q.qname)) else "warp" if handler.server.warp else None
         if request.q.qtype==QTYPE.AAAA:
             # Клиентам только IPv4: Fake-IPv6 (fd00:30::) убран 25.12 - Chrome/Edge считали его локальной сетью и резали загрузку (LNA)
             return request.reply()
@@ -181,9 +185,7 @@ class ProxyResolver(BaseResolver):
                     if record.rtype!=QTYPE.A:
                         continue
                     real_ip=str(record.rdata)
-                    if direct:
-                        self.add_direct(real_ip)
-                    fake_ip=self.get_fake_ip(real_ip,now,warp)
+                    fake_ip=self.get_fake_ip(real_ip,now,kind)
                     if not fake_ip:
                         reply=request.reply()
                         reply.header.rcode=RCODE.SERVFAIL

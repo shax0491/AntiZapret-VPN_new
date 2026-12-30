@@ -98,11 +98,11 @@ iptables -w -t raw -D PREROUTING -s $IP.28.0.0/16 -j DROP
 for src in 10.9.0.0/24 $IP.29.0.0/16; do
 	while iptables -w -D FORWARD -s $src -p udp --dport 443 -j REJECT --reject-with icmp-port-unreachable 2>/dev/null; do :; done
 done
-for net in 10.9.0.0/16 $IP.28.0.0/15 $IP.29.0.0/16; do
-	while iptables -w -t mangle -D FORWARD -s $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 2>/dev/null; do :; done
-	while iptables -w -t mangle -D FORWARD -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 2>/dev/null; do :; done
-	while iptables -w -t mangle -D OUTPUT -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 2>/dev/null; do :; done
-done
+for net in 10.9.0.0/16 $IP.28.0.0/15 $IP.29.0.0/16; do for mss in 1240 $(( ${WARP_MTU:-1280} - 40 )); do
+	while iptables -w -t mangle -D FORWARD -s $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $mss 2>/dev/null; do :; done
+	while iptables -w -t mangle -D FORWARD -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $mss 2>/dev/null; do :; done
+	while iptables -w -t mangle -D OUTPUT -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $mss 2>/dev/null; do :; done
+done; done
 # Telegram dead subnet workaround
 while iptables -w -D FORWARD -d 91.105.192.110 -j ACCEPT 2>/dev/null; do :; done
 iptables -w -D FORWARD -d 91.105.192.0/23 -j REJECT --reject-with icmp-port-unreachable
