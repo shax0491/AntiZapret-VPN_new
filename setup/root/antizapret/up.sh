@@ -654,8 +654,11 @@ if [[ -d /opt/xray-az ]]; then
 	ip6tables -w -I OUTPUT 1 -m mark --mark 0x51 ! -o proton -j DROP
 fi
 if [[ "$SSH_PROTECTION" == 'y' ]]; then
-	iptables -w -I INPUT 2 -p tcp --dport ssh -m conntrack --ctstate NEW -m hashlimit --hashlimit-above 30/hour --hashlimit-burst 30 --hashlimit-mode srcip --hashlimit-srcmask 24 --hashlimit-name antizapret-ssh --hashlimit-htable-expire 60000 -j DROP
-	ip6tables -w -I INPUT 2 -p tcp --dport ssh -m conntrack --ctstate NEW -m hashlimit --hashlimit-above 30/hour --hashlimit-burst 30 --hashlimit-mode srcip --hashlimit-srcmask 64 --hashlimit-name antizapret-ssh6 --hashlimit-htable-expire 60000 -j DROP
+	# порт из настроек sshd: на части узлов это не 22
+	for port in $(awk 'tolower($1)=="port" && $2 ~ /^[0-9]+$/ {print $2; f=1} END {if (!f) print 22}' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf | sort -u); do
+		iptables -w -I INPUT 2 -p tcp --dport "$port" -m conntrack --ctstate NEW -m hashlimit --hashlimit-above 30/hour --hashlimit-burst 30 --hashlimit-mode srcip --hashlimit-srcmask 24 --hashlimit-name antizapret-ssh --hashlimit-htable-expire 60000 -j DROP
+		ip6tables -w -I INPUT 2 -p tcp --dport "$port" -m conntrack --ctstate NEW -m hashlimit --hashlimit-above 30/hour --hashlimit-burst 30 --hashlimit-mode srcip --hashlimit-srcmask 64 --hashlimit-name antizapret-ssh6 --hashlimit-htable-expire 60000 -j DROP
+	done
 fi
 if [[ "$ATTACK_PROTECTION" == 'y' ]]; then
 	{
@@ -693,10 +696,14 @@ if [[ "$ATTACK_PROTECTION" == 'y' ]]; then
 fi
 # Flood protection (апстрим 20-26.11): лимит новых соединений на самих WARP-интерфейсах, DNS отдельно tcp/udp;
 # connlimit 1000 на клиента убран как у апстрима (из-за него зависал WARP)
-if [[ "$FLOOD_PROTECTION" == 'y' ]]; then
+# Лимит на Proton/WARP действует и там, где FLOOD_PROTECTION в setup нет. Запас 1000, а не 1 как у апстрима:
+# с запасом 1 из 50 одновременных соединений отбрасывается 48 (замер 30.12)
+if [[ "$FLOOD_PROTECTION" != 'n' ]]; then
 	for wif in $DNS_WARP_INTERFACE $ANTIZAPRET_WARP_INTERFACE $VPN_WARP_INTERFACE; do
-		iptables -w -I FORWARD 2 -o $wif -m conntrack --ctstate NEW -m hashlimit --hashlimit-name $wif-new --hashlimit-above 1000/sec --hashlimit-burst 1 --hashlimit-htable-expire 1000 -j DROP
+		iptables -w -I FORWARD 2 -o $wif -m conntrack --ctstate NEW -m hashlimit --hashlimit-name $wif-new --hashlimit-above 1000/sec --hashlimit-burst 1000 --hashlimit-htable-expire 1000 -j DROP
 	done
+fi
+if [[ "$FLOOD_PROTECTION" == 'y' ]]; then
 	iptables -w -I FORWARD 2 -s $IP.28.0.0/15 -m conntrack --ctstate NEW -m hashlimit --hashlimit-name antizapret-new --hashlimit-mode srcip --hashlimit-above 100/sec --hashlimit-burst 1000 --hashlimit-htable-expire 10000 -j DROP
 	iptables -w -I INPUT 2 -s $IP.28.0.0/15 -p tcp -m tcp --dport 53 --tcp-flags PSH PSH -m hashlimit --hashlimit-name antizapret-dns-tcp --hashlimit-mode srcip --hashlimit-above 100/sec --hashlimit-burst 1000 --hashlimit-htable-expire 10000 -j DROP
 	iptables -w -I INPUT 2 -s $IP.28.0.0/15 -p udp -m udp --dport 53 -m hashlimit --hashlimit-name antizapret-dns-udp --hashlimit-mode srcip --hashlimit-above 100/sec --hashlimit-burst 1000 --hashlimit-htable-expire 10000 -j DROP

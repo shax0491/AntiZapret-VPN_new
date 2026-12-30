@@ -854,6 +854,9 @@ git_clone -b "${AZ_BRANCH:-main}" https://github.com/shax0491/AntiZapret-VPN_new
 
 cp /root/antizapret/config/*.txt /tmp/antizapret/setup/root/antizapret/config/ 2>/dev/null || true
 cp /root/antizapret/custom*.sh /tmp/antizapret/setup/root/antizapret/ 2>/dev/null || true
+# 4pda-native.sh вызывается из custom-up.sh/custom-down.sh, banned_clients - заблокированные клиенты OpenVPN (без .txt)
+cp /root/antizapret/4pda-native.sh /tmp/antizapret/setup/root/antizapret/ 2>/dev/null || true
+cp /root/antizapret/config/banned_clients /tmp/antizapret/setup/root/antizapret/config/ 2>/dev/null || true
 cp /etc/knot-resolver/*.lua /tmp/antizapret/setup/etc/knot-resolver/ 2>/dev/null || true
 
 shopt -s nullglob
@@ -975,7 +978,7 @@ FAKE_IP=" > /tmp/antizapret/setup/root/antizapret/setup
 
 # Ключи IPv6, которых нет в шаблоне (режим IPv6, выход через Proton/relay): при --update setup пишется заново, без этого они терялись
 if [[ "$AZ_UPDATE" == 'y' && -f /root/antizapret/setup ]]; then
-	grep -E '^(IPV6_MODE|IPV6_EGRESS|IPV6_PROTON_INTERFACE|IPV6_RELAY_INTERFACE|ENABLE_IPV6)=' /root/antizapret/setup >> /tmp/antizapret/setup/root/antizapret/setup || true
+	grep -E '^(IPV6_MODE|IPV6_EGRESS|IPV6_PROTON_INTERFACE|IPV6_RELAY_INTERFACE|ENABLE_IPV6|OPENVPN_IPV6|PROTON_ANTIZAPRET_ADDRESS_IPV6|PROTON_VPN_ADDRESS_IPV6)=' /root/antizapret/setup >> /tmp/antizapret/setup/root/antizapret/setup || true
 fi
 
 mkdir -p /var/cache/knot-resolver

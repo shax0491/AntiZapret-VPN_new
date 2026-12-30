@@ -104,6 +104,7 @@ for net in 10.9.0.0/16 $IP.28.0.0/15 $IP.29.0.0/16; do
 	while iptables -w -t mangle -D OUTPUT -d $net -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 2>/dev/null; do :; done
 done
 # Telegram dead subnet workaround
+while iptables -w -D FORWARD -d 91.105.192.110 -j ACCEPT 2>/dev/null; do :; done
 iptables -w -D FORWARD -d 91.105.192.0/23 -j REJECT --reject-with icmp-port-unreachable
 iptables -w -D FORWARD -d 91.105.192.0/23 -p tcp -j REJECT --reject-with tcp-reset
 # Torrent guard
@@ -128,10 +129,10 @@ iptables -w -D INPUT -s $IP.28.0.0/15 -p udp ! --dport 53 -j DROP
 while iptables -w -D OUTPUT -m mark --mark 0x51 ! -o proton -j DROP 2>/dev/null; do :; done
 while ip6tables -w -D OUTPUT -m mark --mark 0x51 ! -o proton -j DROP 2>/dev/null; do :; done
 # SSH protection
-iptables -w -D INPUT -p tcp --dport ssh -m conntrack --ctstate NEW -m hashlimit --hashlimit-above 30/hour --hashlimit-burst 30 --hashlimit-mode srcip --hashlimit-srcmask 24 --hashlimit-name antizapret-ssh --hashlimit-htable-expire 60000 -j DROP
-ip6tables -w -D INPUT -p tcp --dport ssh -m conntrack --ctstate NEW -m hashlimit --hashlimit-above 30/hour --hashlimit-burst 30 --hashlimit-mode srcip --hashlimit-srcmask 64 --hashlimit-name antizapret-ssh6 --hashlimit-htable-expire 60000 -j DROP
-ip6tables -w -D INPUT -p tcp --dport ssh -m conntrack --ctstate NEW -m hashlimit --hashlimit-above 5/hour --hashlimit-burst 5 --hashlimit-mode srcip --hashlimit-srcmask 64 --hashlimit-name antizapret-ssh6 --hashlimit-htable-expire 60000 -j DROP 2>/dev/null
-iptables -w -D INPUT -p tcp --dport ssh -m conntrack --ctstate NEW -m hashlimit --hashlimit-above 5/hour --hashlimit-burst 5 --hashlimit-mode srcip --hashlimit-srcmask 24 --hashlimit-name antizapret-ssh --hashlimit-htable-expire 60000 -j DROP 2>/dev/null
+# по имени правила: порт sshd мог смениться
+for ipt in iptables ip6tables; do
+	$ipt -w -S INPUT | grep 'hashlimit-name antizapret-ssh' | sed 's/^-A/-D/' | while read -r rule; do $ipt -w $rule; done
+done
 # Attack protection
 iptables -w -D INPUT -i $DEFAULT_INTERFACE -m set --match-set antizapret-allow src -j ACCEPT
 iptables -w -D INPUT -i $DEFAULT_INTERFACE -m conntrack --ctstate NEW -m set ! --match-set antizapret-watch src,dst -m hashlimit --hashlimit-above 15/minute --hashlimit-burst 300 --hashlimit-mode srcip --hashlimit-srcmask 24 --hashlimit-name antizapret-scan --hashlimit-htable-expire 600000 -j SET --add-set antizapret-block src --exist
@@ -150,6 +151,7 @@ iptables -w -D FORWARD -s $IP.28.0.0/15 -m conntrack --ctstate NEW -m connlimit 
 # правила flood protection текущей версии up.sh (старые строки выше убирают остатки предыдущей)
 for wif in $DNS_WARP_INTERFACE $ANTIZAPRET_WARP_INTERFACE $VPN_WARP_INTERFACE; do
 	iptables -w -D FORWARD -o $wif -m conntrack --ctstate NEW -m hashlimit --hashlimit-name $wif-new --hashlimit-above 1000/sec --hashlimit-burst 1 --hashlimit-htable-expire 1000 -j DROP 2>/dev/null || true
+	iptables -w -D FORWARD -o $wif -m conntrack --ctstate NEW -m hashlimit --hashlimit-name $wif-new --hashlimit-above 1000/sec --hashlimit-burst 1000 --hashlimit-htable-expire 1000 -j DROP 2>/dev/null || true
 done
 iptables -w -D INPUT -s $IP.28.0.0/15 -p tcp -m tcp --dport 53 --tcp-flags PSH PSH -m hashlimit --hashlimit-name antizapret-dns-tcp --hashlimit-mode srcip --hashlimit-above 100/sec --hashlimit-burst 1000 --hashlimit-htable-expire 10000 -j DROP 2>/dev/null || true
 iptables -w -D INPUT -s $IP.28.0.0/15 -p udp -m udp --dport 53 -m hashlimit --hashlimit-name antizapret-dns-udp --hashlimit-mode srcip --hashlimit-above 100/sec --hashlimit-burst 1000 --hashlimit-htable-expire 10000 -j DROP 2>/dev/null || true

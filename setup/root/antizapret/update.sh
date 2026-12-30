@@ -2,6 +2,14 @@
 set -e
 export LC_ALL=C
 
+# Обработка ошибок
+handle_error() {
+	echo "$(lsb_release -ds) $(uname -r) $(date --iso-8601=seconds)"
+	echo -e "\e[1;31mError at line $2: $3 (exit code $1)\e[0m"
+	exit 1
+}
+trap 'handle_error $? $LINENO "$BASH_COMMAND"' ERR
+
 if [[ -n "$1" && "$1" != 'ip' && "$1" != 'ips' && "$1" != 'host' && "$1" != 'hosts' && "$1" != 'noclear' && "$1" != 'noclean' ]]; then
 	echo "Ignored invalid parameter: $1"
 	set --
@@ -44,6 +52,10 @@ IP6LIST_PATH=ip6list.py
 # Проверка узлов CDN для kresd@2 (вызывается из doall.sh и по своему таймеру)
 CDN_PIN_LINK=$FORK_BASE/cdn-pin.sh
 CDN_PIN_PATH=cdn-pin.sh
+
+# Проверка NAT и маршрутов (вызывается в конце doall.sh)
+AZ_CHECK_LINK=$FORK_BASE/az-check.sh
+AZ_CHECK_PATH=az-check.sh
 
 # Автоподбор сервера Proton VPN (таймер ставит doall.sh)
 PROTON_PICK_LINK=$FORK_BASE/proton-pick.py
@@ -223,6 +235,7 @@ download $PARSE_PATH $PARSE_LINK y || true
 download $WARP_RPZ_PATH $WARP_RPZ_LINK y || true
 download $IP6LIST_PATH $IP6LIST_LINK y || true
 download $CDN_PIN_PATH $CDN_PIN_LINK y || true
+download $AZ_CHECK_PATH $AZ_CHECK_LINK || true
 download $PROTON_PICK_PATH $PROTON_PICK_LINK y || true
 download $DOALL_PATH $DOALL_LINK y || true
 

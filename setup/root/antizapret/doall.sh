@@ -23,6 +23,8 @@ else
 	systemctl disable --now proton-pick.timer proton-watch.timer &>/dev/null || true
 fi
 ./custom-doall.sh "$@" || true
+# Проверка NAT и маршрутов: только предупреждения, обновление не прерывает
+[[ -x az-check.sh ]] && { ./az-check.sh || true; }
 
 echo "Execution time: $SECONDS seconds"
 exit 0
