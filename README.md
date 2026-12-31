@@ -84,7 +84,7 @@ AntiZapret VPN реализует технологию раздельного т
 
 Отдельный интерфейс `awg1` рядом с AmneziaWG 2 (`antizapret2`, `vpn2`) и AmneziaWG 1.5 (`antizapret`, `vpn`). Не влияет на них.
 
-- Модуль ядра `amneziawg` (запасной вариант — userspace `amneziawg-go`) + `awg` 3.x, UDP-порт **51821**. MTU считается при установке автоматически: путь до сервера минус 60 байт WG-заголовка и `S4` (12), но не ниже 1280 и не выше 1420. Значение лежит в `/etc/amnezia/amneziawg3/mtu`, клиентские конфиги панели берут его оттуда.
+- Модуль ядра `amneziawg` (запасной вариант — userspace `amneziawg-go`) + `awg` 3.x, UDP-порт **51821**. MTU по умолчанию 1280: при большем пакеты с паддингом дробятся и соединение рвётся. Значение лежит в `/etc/amnezia/amneziawg3/mtu`, клиентские конфиги панели берут его оттуда.
 - Две подсети на одном интерфейсе:
   - **10.9.0.0/24 — антизапрет.** Через туннель идут только адреса из списка маршрутов, остальное напрямую. DNS — 127.1.1.1 (антизапрет).
   - **10.9.1.0/24 — полный VPN.** Весь трафик клиента (`0.0.0.0/0`) через сервер, DNS — 127.2.2.2.
@@ -193,7 +193,7 @@ bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/shax04
 
 **3. Добавить/удалить клиента**
 ```bash
-/root/antizapret/client.sh [1-6] [имя_клиента] [срок_действия_сертификата]
+/root/antizapret/client.sh [1-10] [имя_клиента] [срок_действия_сертификата]
 ```
 > Срок действия сертификата в днях - только для OpenVPN.
 >
@@ -205,6 +205,10 @@ bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/shax04
 >     4) (Re)create all client profile files
 >     5) Backup configuration and clients
 >     6) Restore configuration and clients from backup
+>     7) Delete client - OpenVPN only
+>     8) Delete client - WireGuard/AmneziaWG 1.5 only
+>     9) Delete client - AmneziaWG 2.0 only
+>    10) Add client - AmneziaWG 2.0 only
 > ```
 > Опции 1 и 2 создают/удаляют профили клиента **сразу для всех протоколов одной командой** — отдельно вызывать что-то для WireGuard, AmneziaWG 1.5 или AmneziaWG 2 не нужно. После добавления нового клиента скопируйте новые файлы подключений (`*.ovpn` и `*.conf`) с сервера из подпапок `/root/antizapret/client` (профили AmneziaWG 2 — в `/root/antizapret/client/amneziawg2`).
 
@@ -667,7 +671,7 @@ bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/shax04
 ```bash
 /root/antizapret/client.sh 5
 ```
-> И скачайте созданный файл `/root/antizapret/backup*.tar.gz`. Если команда выполнилась с ошибкой, скачайте с сервера папки: `/root/antizapret/config`, `/etc/openvpn/easyrsa3`, `/etc/wireguard`. Переустановите сервер. Обратно на сервер в папку `/root` закачайте файл `backup*.tar.gz` (или папки). Запустите скрипт установки.
+> И скачайте созданный файл `/root/antizapret/backup*.tar.gz`. В архиве сертификаты OpenVPN, WireGuard/AmneziaWG 1.5, AmneziaWG 2 и 3 (ключи сервера и клиенты), списки и свои хуки. Ответы установщика и ключи Proton (`/root/antizapret/setup`) в архив не входят. Если команда выполнилась с ошибкой, скачайте с сервера папки: `/root/antizapret/config`, `/etc/openvpn/easyrsa3`, `/etc/wireguard`, `/etc/amneziawg`, `/etc/amnezia/amneziawg3`. Переустановите сервер. Обратно на сервер в папку `/root` закачайте файл `backup*.tar.gz` (или папки). Запустите скрипт установки: он сам подхватит архив, и прежние файлы подключений продолжат работать. AmneziaWG 3 из архивов, созданных до 31.12.2026, не восстановится: его там не было, создайте новый архив заранее.
 
 **2. Как посмотреть активные соединения?**
 Посмотреть активные соединения и статистику OpenVPN можно в логах `*-status.log` в папке `/etc/openvpn/server/logs` на сервере.
