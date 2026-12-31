@@ -87,6 +87,7 @@ CLIENT_NAME="$2"
 CLIENT_CERT_EXPIRE="$3"
 
 AWG2=/etc/amneziawg
+AWG3=/etc/amnezia/amneziawg3
 
 askClientName(){
 	if ! [[ "$CLIENT_NAME" =~ ^[a-zA-Z0-9_-]{1,32}$ ]]; then
@@ -649,6 +650,7 @@ backup(){
 	rm -rf /root/antizapret/backup
 	mkdir -p /root/antizapret/backup/wireguard
 	mkdir -p /root/antizapret/backup/amneziawg
+	mkdir -p /root/antizapret/backup/amneziawg3
 	mkdir -p /root/antizapret/backup/config
 	mkdir -p /root/antizapret/backup/knot-resolver
 	mkdir -p /root/antizapret/backup/custom
@@ -660,6 +662,8 @@ backup(){
 	cp -r "$AWG2/antizapret2.conf" /root/antizapret/backup/amneziawg 2>/dev/null || true
 	cp -r "$AWG2/vpn2.conf" /root/antizapret/backup/amneziawg 2>/dev/null || true
 	cp -r "$AWG2/key" /root/antizapret/backup/amneziawg 2>/dev/null || true
+	# AWG 3.1: ключ сервера, awg1.conf с клиентами и clients.json (по нему панель показывает клиентов)
+	cp -p "$AWG3"/* /root/antizapret/backup/amneziawg3 2>/dev/null || true
 	cp -r /root/antizapret/config/*.txt /root/antizapret/backup/config || true
 	# только пользовательские custom*.lua и renumber*.lua (как у апстрима): остальные .lua - часть установки,
 	# старая копия из бэкапа затёрла бы новую версию при восстановлении
@@ -667,7 +671,7 @@ backup(){
 	cp -r /root/antizapret/custom*.sh /root/antizapret/backup/custom || true
 
 	BACKUP_FILE="/root/antizapret/backup-$SERVER_IP.tar.gz"
-	tar -czf $BACKUP_FILE -C /root/antizapret/backup easyrsa3 wireguard amneziawg config knot-resolver custom
+	(umask 077; tar -czf $BACKUP_FILE -C /root/antizapret/backup easyrsa3 wireguard amneziawg amneziawg3 config knot-resolver custom)
 	tar -tzf $BACKUP_FILE >/dev/null
 
 	rm -rf /root/antizapret/backup
@@ -683,6 +687,7 @@ restore(){
 		rm -rf /root/easyrsa3
 		rm -rf /root/wireguard
 		rm -rf /root/amneziawg
+		rm -rf /root/amneziawg3
 		rm -rf /root/config
 		rm -rf /root/knot-resolver
 		rm -rf /root/custom
@@ -692,7 +697,7 @@ restore(){
 	rm -f /root/backup*.tar.gz || true
 
 	if [[ ! -d /root/easyrsa3 && ! -d /root/wireguard && ! -d /root/config && ! -d /root/knot-resolver && ! -d /root/custom ]]; then
-		echo 'Backup not found! Upload backup*.tar.gz to /root, or extract folders to /root: easyrsa3, wireguard, amneziawg, config, knot-resolver, custom'
+		echo 'Backup not found! Upload backup*.tar.gz to /root, or extract folders to /root: easyrsa3, wireguard, amneziawg, amneziawg3, config, knot-resolver, custom'
 		exit 8
 	fi
 
@@ -707,6 +712,10 @@ restore(){
 		chmod 700 "$AWG2"
 		cp /root/amneziawg/* "$AWG2/" || true
 	fi
+	if [[ -d /root/amneziawg3 ]]; then
+		install -d -m 700 "$AWG3"
+		cp -p /root/amneziawg3/* "$AWG3/" || true
+	fi
 	cp /root/config/* /root/antizapret/config/ || true
 	cp /root/knot-resolver/* /etc/knot-resolver/ || true
 	cp /root/custom/* /root/antizapret/ || true
@@ -714,6 +723,7 @@ restore(){
 	rm -rf /root/easyrsa3
 	rm -rf /root/wireguard
 	rm -rf /root/amneziawg
+	rm -rf /root/amneziawg3
 	rm -rf /root/config
 	rm -rf /root/knot-resolver
 	rm -rf /root/custom

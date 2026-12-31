@@ -865,6 +865,8 @@ shopt -u nullglob
 if (( ${#BACKUP_FILES[@]} > 0 )); then
 	rm -rf /root/easyrsa3
 	rm -rf /root/wireguard
+	rm -rf /root/amneziawg
+	rm -rf /root/amneziawg3
 	rm -rf /root/config
 	rm -rf /root/knot-resolver
 	rm -rf /root/custom
@@ -876,6 +878,12 @@ rm -f /root/backup*.tar.gz || true
 mkdir -p /tmp/antizapret/setup/etc/openvpn/easyrsa3
 cp -r /root/easyrsa3/* /tmp/antizapret/setup/etc/openvpn/easyrsa3/ 2>/dev/null || true
 cp /root/wireguard/* /tmp/antizapret/setup/etc/wireguard/ 2>/dev/null || true
+# AWG 2.0 и 3.1: ключи сервера и клиенты. Ниже они создаются заново, только если этих файлов ещё нет
+if (( ${#BACKUP_FILES[@]} > 0 )); then
+	[[ -d /root/amneziawg ]] && install -d -m 700 /etc/amneziawg && cp -p /root/amneziawg/* /etc/amneziawg/ 2>/dev/null
+	[[ -d /root/amneziawg3 ]] && install -d -m 700 /etc/amnezia/amneziawg3 && cp -p /root/amneziawg3/* /etc/amnezia/amneziawg3/ 2>/dev/null
+	rm -rf /root/amneziawg /root/amneziawg3
+fi
 cp /root/config/* /tmp/antizapret/setup/root/antizapret/config/ 2>/dev/null || true
 cp /root/knot-resolver/* /tmp/antizapret/setup/etc/knot-resolver/ 2>/dev/null || true
 cp /root/custom/* /tmp/antizapret/setup/root/antizapret/ 2>/dev/null || true
